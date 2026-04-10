@@ -94,13 +94,13 @@ DragChartView::DragChartView(QWidget *parent) : QChartView(parent) {
 	});
 
 	connect(&m_series, &QScatterSeries::pointAdded,
-	    [=](auto) { emit pointsChanged(m_series.pointsVector()); });
+	    [=](auto) { emit pointsChanged(m_series.points()); });
 
 	connect(&m_series, &QScatterSeries::pointRemoved,
-	    [=](auto) { emit pointsChanged(m_series.pointsVector()); });
+	    [=](auto) { emit pointsChanged(m_series.points()); });
 
 	connect(&m_series, &QScatterSeries::pointsReplaced,
-	    [=]() { emit pointsChanged(m_series.pointsVector()); });
+	    [=]() { emit pointsChanged(m_series.points()); });
 
 	chart()->addSeries(&m_series);
 
@@ -335,7 +335,7 @@ void DragChartView::drawForeground(QPainter *painter, const QRectF &rect) {
 	} else if (!m_dragActive)
 		m_toolTipLabel->hide();
 
-	auto points = sortPointFByAscendingX(m_series.pointsVector());
+	auto points = sortPointFByAscendingX(m_series.points());
 
 	if (points.empty()) {
 		QChartView::drawForeground(painter, rect);

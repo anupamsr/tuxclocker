@@ -52,11 +52,11 @@ struct Range {
 		auto min_v = min.variant();
 		auto max_v = max.variant();
 
-		auto im = static_cast<QVariant::Type>(QMetaType::Int);
-		auto dm = static_cast<QVariant::Type>(QMetaType::Double);
-		if (min_v.type() == im && max_v.type() == im)
+		auto im = QMetaType::Int;
+		auto dm = QMetaType::Double;
+		if (min_v.typeId() == im && max_v.typeId() == im)
 			return TC::Device::Range<int>(min_v.value<int>(), max_v.value<int>());
-		if (min_v.type() == dm && max_v.type() == dm)
+		if (min_v.typeId() == dm && max_v.typeId() == dm)
 			return TC::Device::Range<double>(
 			    min_v.value<double>(), max_v.value<double>());
 		// Should never reach here

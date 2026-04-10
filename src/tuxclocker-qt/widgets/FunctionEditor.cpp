@@ -62,6 +62,8 @@ FunctionEditor::FunctionEditor(DeviceModel &model, QWidget *parent)
 		auto index = m_latestNodeIndex.value();
 		auto proxy = index.data(DeviceModel::DynamicReadableProxyRole)
 				 .value<DynamicReadableProxy *>();
+		if (!proxy)
+			return;
 		auto points = m_dragView->vector();
 		if (points.length() < 2)
 			return;
@@ -130,15 +132,16 @@ void FunctionEditor::selectReadable(const QModelIndex &index) {
 	auto nodeName = index.data(Qt::DisplayRole).toString();
 	m_dragView->xAxis().setTitleText(nodeName);
 
-	// DynamicReadableProxy from adjacent column
-	auto dynProxyV = index.model()
-			     ->index(index.row(), DeviceModel::InterfaceColumn, index.parent())
-			     .data(DeviceModel::DynamicReadableProxyRole);
+	auto dynProxyV = index.data(DeviceModel::DynamicReadableProxyRole);
 	if (dynProxyV.isValid()) {
-		auto unit = dynProxyV.value<DynamicReadableProxy *>()->unit();
-		if (unit.has_value()) {
-			auto text = QString{"%1 (%2)"}.arg(nodeName, *unit);
-			m_dragView->xAxis().setTitleText(text);
+		auto proxy = dynProxyV.value<DynamicReadableProxy *>();
+		if (proxy) {
+			auto unit = proxy->unit();
+			if (unit.has_value()) {
+				auto text = QString{"%1 (%2)"}.arg(nodeName, *unit);
+				m_dragView->xAxis().setTitleText(text);
+			} else
+				m_dragView->xAxis().setTitleText(nodeName);
 		} else
 			m_dragView->xAxis().setTitleText(nodeName);
 	} else

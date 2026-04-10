@@ -15,7 +15,7 @@ ReadResult toTCResult(TCD::Result<QDBusVariant> res) {
 	if (res.error)
 		return static_cast<ReadError>(res.value.variant().toInt());
 
-	auto type = static_cast<QMetaType::Type>(res.value.variant().type());
+	auto type = static_cast<QMetaType::Type>(res.value.variant().typeId());
 	auto v = res.value.variant();
 
 	switch (type) {

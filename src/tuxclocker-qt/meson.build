@@ -1,10 +1,10 @@
-qt5 = import('qt5')
-qt5_dep = dependency('qt5', modules: ['DBus', 'Charts', 'Widgets'])
+qt6 = import('qt6')
+qt6_dep = dependency('qt6', modules: ['DBus', 'Charts', 'Widgets'])
 
 # signals2
 boost_dep = dependency('boost')
 
-moc_files = qt5.preprocess(moc_headers: ['MainWindow.hpp',
+moc_files = qt6.preprocess(moc_headers: ['MainWindow.hpp',
 		'data/AssignableConnection.hpp',
 		'data/AssignableItem.hpp',
 		'data/AssignableProxy.hpp',
@@ -16,7 +16,7 @@ moc_files = qt5.preprocess(moc_headers: ['MainWindow.hpp',
                 'widgets/FunctionEditor.hpp',
                 'widgets/Settings.hpp'],
 	qresources : ['resources/resources.qrc'],
-	dependencies: qt5_dep)
+	dependencies: qt6_dep)
 
 sources = ['main.cpp',
 	'data/AssignableItem.cpp',
@@ -45,7 +45,7 @@ executable('tuxclocker-qt',
 	moc_files,
 	sources,
 	override_options : ['cpp_std=c++17'],
-	dependencies: qt5_dep,
+	dependencies: qt6_dep,
 	include_directories: [incdir, local_incdir],
         cpp_args : [locale_path_def, version_string_def],
 	install: true)

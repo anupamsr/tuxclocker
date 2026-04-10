@@ -186,7 +186,7 @@ bool DeviceModelDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
 			    });
 		}
 		if (!m_menu.actions().empty())
-			m_menu.exec(mouse->globalPos());
+			m_menu.exec(mouse->globalPosition().toPoint());
 	}
 
 	return QStyledItemDelegate::editorEvent(event, model, item, index);

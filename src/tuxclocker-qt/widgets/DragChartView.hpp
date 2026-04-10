@@ -5,7 +5,7 @@
 #include <QLabel>
 #include <QValueAxis>
 
-using namespace QtCharts;
+
 
 class DragChartView : public QChartView {
 public:
@@ -14,7 +14,7 @@ public:
 	QValueAxis &yAxis() { return m_yAxis; }
 
 	void setVector(const QVector<QPointF> vector);
-	QVector<QPointF> vector() { return m_series.pointsVector(); }
+	QVector<QPointF> vector() { return m_series.points(); }
 	// Clear the points and set new range
 	void setRange(qreal xmin, qreal xmax, qreal ymin, qreal ymax);
 signals:

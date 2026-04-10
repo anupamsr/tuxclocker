@@ -26,7 +26,7 @@ public:
 		connect(m_slider, &QSlider::valueChanged,
 		    [this](int val) { m_spinBox->setValue(toDouble(val)); });
 
-		m_layout->setMargin(0);
+		m_layout->setContentsMargins(0, 0, 0, 0);
 		m_layout->addWidget(m_slider);
 		m_layout->addWidget(m_spinBox);
 		setLayout(m_layout);

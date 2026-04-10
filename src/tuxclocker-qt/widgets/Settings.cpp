@@ -14,7 +14,6 @@
 #define _(String) gettext(String)
 
 Settings::Settings(QWidget *parent) : QWidget(parent) {
-	qRegisterMetaTypeStreamOperators<QVector<QString>>("QVector<QString>>");
 
 	auto layout = new QGridLayout{this};
 
@@ -55,7 +54,7 @@ Settings::Settings(QWidget *parent) : QWidget(parent) {
 	connect(removeButton, &QPushButton::released,
 	    [=] { m_profileView->model()->removeRow(m_profileView->currentRow()); });
 
-	connect(m_useProfile, &QCheckBox::stateChanged, [=](auto state) {
+	connect(m_useProfile, &QCheckBox::checkStateChanged, [=](auto state) {
 		bool enable = (state == Qt::Unchecked) ? false : true;
 
 		addButton->setEnabled(enable);
@@ -197,10 +196,7 @@ QVector<AssignableSetting> Settings::readAssignableSettings(QString profile) {
 }
 
 SettingsData Settings::readSettings() {
-	qRegisterMetaTypeStreamOperators<QVector<QString>>("QVector<QString>>");
-	qRegisterMetaTypeStreamOperators<QVector<QPointF>>("QVector<QPointF>");
-	qRegisterMetaTypeStreamOperators<DynamicReadableConnectionData>(
-	    "DynamicReadableConnectionData");
+	qRegisterMetaType<DynamicReadableConnectionData>();
 	QSettings s{"tuxclocker"};
 
 	std::optional<QString> profile;

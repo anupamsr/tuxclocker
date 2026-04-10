@@ -147,9 +147,6 @@ void writeAssignableDefaults(DeviceModel &model) {
 void writeAssignableSetting(SettingsData data, AssignableSetting setting) {
 	qRegisterMetaType<DynamicReadableConnectionData>();
 
-	qRegisterMetaTypeStreamOperators<QVector<QPointF>>("QVector<QPointF>");
-	qRegisterMetaTypeStreamOperators<DynamicReadableConnectionData>(
-	    "DynamicReadableConnectionData");
 
 	if (!data.currentProfile.has_value())
 		return;

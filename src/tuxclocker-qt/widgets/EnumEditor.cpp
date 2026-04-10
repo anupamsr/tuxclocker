@@ -17,7 +17,7 @@ EnumEditor::EnumEditor(QWidget *parent) : AbstractAssignableEditor(parent) {
 
 	setAutoFillBackground(true);
 	auto layout = new QHBoxLayout(this);
-	layout->setMargin(0);
+	layout->setContentsMargins(0, 0, 0, 0);
 
 	m_comboBox = new QComboBox;
 	layout->addWidget(m_comboBox);
