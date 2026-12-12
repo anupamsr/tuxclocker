@@ -7,6 +7,8 @@
 int main(int argc, char **argv) {
 	QApplication app(argc, argv);
 	app.setApplicationVersion(TUXCLOCKER_VERSION_STRING);
+	// Match tuxclocker.desktop so Wayland shells find the icon
+	app.setDesktopFileName("tuxclocker");
 
 	QCommandLineParser parser;
 	parser.addVersionOption();
