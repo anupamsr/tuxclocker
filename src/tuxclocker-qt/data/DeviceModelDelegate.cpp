@@ -102,6 +102,8 @@ bool DeviceModelDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
 		if (m_functionEditor)
 			disconnect(m_functionEditor, &FunctionEditor::connectionDataChanged,
 			    nullptr, nullptr);
+		if (m_functionEditor)
+			disconnect(m_functionEditor, &FunctionEditor::cancelled, nullptr, nullptr);
 		disconnect(m_parametrize, nullptr, nullptr, nullptr);
 		disconnect(m_resetAssignable, nullptr, nullptr, nullptr);
 		disconnect(m_removeSetting, nullptr, nullptr, nullptr);
@@ -144,7 +146,13 @@ bool DeviceModelDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
 			}
 			m_menu.addAction(m_parametrize);
 
+			// Rows can move while the editor is open (sorting by live values)
+			QPersistentModelIndex persistentIndex{index};
+
 			connect(m_parametrize, &QAction::triggered, [=](auto) {
+				QModelIndex index = persistentIndex;
+				if (!index.isValid())
+					return;
 				// Editor is shared by all assignables: only set it up
 				// once this one is chosen
 				auto info = assInfo; // Getters aren't const
@@ -180,6 +188,9 @@ bool DeviceModelDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
 			// TODO: not handled in AssignableProxy
 			connect(m_functionEditor, &FunctionEditor::connectionDataChanged,
 			    [=](auto data) {
+				    QModelIndex index = persistentIndex;
+				    if (!index.isValid())
+					    return;
 				    setAssignableData(model, index, data);
 				    Globals::g_mainStack->setCurrentWidget(
 					Globals::g_deviceBrowser);

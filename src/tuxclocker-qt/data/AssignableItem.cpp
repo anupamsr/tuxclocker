@@ -1,5 +1,6 @@
 #include "AssignableItem.hpp"
 
+#include <algorithm>
 #include <DynamicReadableConnection.hpp>
 #include <libintl.h>
 
@@ -85,17 +86,20 @@ void AssignableItem::updateText(AssignableItemData data) {
 	}
 
 	if (std::holds_alternative<EnumerationVec>(data.assignableInfo())) {
-		auto index = data.value().toUInt();
+		auto key = data.value().toUInt();
 		auto enumVec = std::get<EnumerationVec>(data.assignableInfo());
 
-		if (enumVec.size() - 1 >= index) {
-			targetText = QString::fromStdString(enumVec[index].name);
-			m_currentTargetData.valueText = QString::fromStdString(enumVec[index].name);
+		// Enumeration keys are not necessarily indices
+		auto it = std::find_if(enumVec.begin(), enumVec.end(),
+		    [key](const auto &e) { return e.key == key; });
+		if (it != enumVec.end()) {
+			targetText = QString::fromStdString(it->name);
+			m_currentTargetData.valueText = targetText;
 		} else {
 			// This could arise from the settings being edited manually
-			qWarning("Trying to set Enumeration with invalid index %u!", index);
-			m_currentTargetData.valueText = QString::number(index);
-			targetText = QString::number(index);
+			qWarning("Trying to set Enumeration with invalid key %u!", key);
+			m_currentTargetData.valueText = QString::number(key);
+			targetText = QString::number(key);
 		}
 	}
 ret:

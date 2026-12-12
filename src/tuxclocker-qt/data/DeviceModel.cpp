@@ -275,7 +275,7 @@ QString DeviceModel::displayText(AssignableProxy *proxy, AssignableItemData data
 }
 
 QVariant DeviceModel::data(const QModelIndex &index, int role) const {
-	if (index.row() != DeviceModel::NameColumn && role == DeviceModel::NodeNameRole) {
+	if (index.column() != DeviceModel::NameColumn && role == DeviceModel::NodeNameRole) {
 		// Get name from adjacent column
 		auto nameIndex = this->index(index.row(), DeviceModel::NameColumn, index.parent());
 		return nameIndex.data(Qt::DisplayRole);
