@@ -57,7 +57,8 @@ void Authorizer::check(const QString &busName, std::function<void(bool)> callbac
 			    return;
 		    }
 		    // (bba{ss}): is_authorized, is_challenge, details
-		    auto arg = reply.reply().arguments().at(0).value<QDBusArgument>();
+		    // const: the non-const beginStructure() is the writing one
+		    const auto arg = reply.reply().arguments().at(0).value<QDBusArgument>();
 		    bool authorized = false, challenge = false;
 		    arg.beginStructure();
 		    arg >> authorized >> challenge;
