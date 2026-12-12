@@ -30,25 +30,33 @@ Q_DECLARE_METATYPE(TCDBus::Result<QString>)
 
 
 /* Slots that change something run their action only after polkit has agreed. The
- * reply is sent later, so the value the slot returns is ignored. */
-class AuthorizedContext : protected QDBusContext {
-protected:
-	template <typename R>
-	R authorized(ProfileManager &profiles, std::function<R()> action, R placeholder) {
-		auto auth = profiles.authorizer();
-		if (!auth)
-			return action();
-		setDelayedReply(true);
-		auto msg = message();
-		auto conn = connection();
-		auth->check(msg.service(), [=](bool ok) {
-			conn.send(ok ? msg.createReply(QVariant::fromValue(action()))
-				     : msg.createErrorReply("org.tuxclocker.Error.NotAuthorized",
-					   "Not authorized to change settings"));
-		});
-		return placeholder;
+ * reply is sent later, so the value the slot returns is ignored.
+ * The adaptor has to derive from QDBusContext itself (not through a helper class):
+ * Qt finds the context with qt_metacast("QDBusContext"), and moc only knows about direct
+ * bases. Without that, message() and setDelayedReply() would use a null context. */
+template <typename R>
+R authorizedCall(ProfileManager &profiles, QDBusContext &ctx, const QDBusMessage &msg,
+    const QDBusConnection &conn, std::function<void()> delayReply, std::function<R()> action,
+    R placeholder) {
+	auto auth = profiles.authorizer();
+	if (!auth)
+		return action();
+	Q_UNUSED(ctx);
+	delayReply();
+	auth->check(msg.service(), [=](bool ok) {
+		conn.send(ok ? msg.createReply(QVariant::fromValue(action()))
+			     : msg.createErrorReply("org.tuxclocker.Error.NotAuthorized",
+				   "Not authorized to change settings"));
+	});
+	return placeholder;
+}
+
+#define TC_AUTHORIZED_MEMBER \
+	template <typename R> \
+	R authorized(ProfileManager &profiles, std::function<R()> action, R placeholder) { \
+		return authorizedCall<R>(profiles, *this, message(), connection(), \
+		    [this] { setDelayedReply(true); }, action, placeholder); \
 	}
-};
 
 /* On success, returns the value, on error 'error' field is set and the error
    code is stored in 'value' */
@@ -104,8 +112,9 @@ Q_DECLARE_METATYPE(TCDBus::Result<int>)
 Q_DECLARE_METATYPE(TCDBus::Result<double>)
 Q_DECLARE_METATYPE(TCDBus::Result<uint>)
 
-class AssignableAdaptor : public QDBusAbstractAdaptor, AuthorizedContext {
+class AssignableAdaptor : public QDBusAbstractAdaptor, protected QDBusContext {
 public:
+	TC_AUTHORIZED_MEMBER
 	explicit AssignableAdaptor(
 	    QObject *obj, Assignable a, const QString &path, ProfileManager &profiles)
 	    : QDBusAbstractAdaptor(obj), m_assignable(a), m_path(path), m_profiles(profiles),
@@ -327,8 +336,9 @@ private:
 };
 
 // Profiles live in the daemon; this is the whole interface the GUI needs for them
-class ProfilesAdaptor : public QDBusAbstractAdaptor, AuthorizedContext {
+class ProfilesAdaptor : public QDBusAbstractAdaptor, protected QDBusContext {
 public:
+	TC_AUTHORIZED_MEMBER
 	explicit ProfilesAdaptor(QObject *obj, ProfileManager &profiles)
 	    : QDBusAbstractAdaptor(obj), m_profiles(profiles) {
 		qDBusRegisterMetaType<TCDBus::Result<QString>>();

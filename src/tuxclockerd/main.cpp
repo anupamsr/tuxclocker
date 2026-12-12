@@ -74,13 +74,15 @@ int main(int argc, char **argv) {
 	});
 
 	auto connection = QDBusConnection::systemBus();
+	// Plugins are unloaded when this goes out of scope. Everything that holds a function from a
+	// plugin (curves, profiles, adaptors) has to be destroyed before that, so keep this first
+	auto plugins = DevicePlugin::loadPlugins();
 	// Declared before the adaptors that refer to it
 	CurveController curves;
 	ProfileStore store{TUXCLOCKER_CONFIG_DIR, TUXCLOCKER_STATE_DIR};
 	ProfileManager profiles{store, curves};
 	Authorizer authorizer;
 	profiles.setAuthorizer(&authorizer);
-	auto plugins = DevicePlugin::loadPlugins();
 	QVector<QDBusAbstractAdaptor *> adaptors;
 	QObject root;
 	TreeNode<TCDBus::DeviceNode> dbusRootNode;
