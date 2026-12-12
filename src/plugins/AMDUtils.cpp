@@ -18,7 +18,7 @@ std::vector<std::string> pstateSectionLines(
 	auto lines = fplus::split_by(isNewline, false, contents);
 
 	int startIndex = -1;
-	for (int i = 0; i < lines.size(); i++) {
+	for (int i = 0; i < static_cast<int>(lines.size()); i++) {
 		// Find section start
 		if (lines[i].find(header) != std::string::npos) {
 			startIndex = i + 1;
@@ -28,7 +28,7 @@ std::vector<std::string> pstateSectionLines(
 	if (startIndex == -1)
 		return {};
 
-	for (int i = startIndex; i < lines.size(); i++) {
+	for (int i = startIndex; i < static_cast<int>(lines.size()); i++) {
 		if (isdigit(lines[i].at(0))) {
 			// We're still in the section
 			retval.push_back(lines[i]);
@@ -121,7 +121,7 @@ std::optional<int> parseLineValue(const std::string &line) {
 
 std::optional<VFPoint> vfPoint(const std::string &section, int index, const std::string &table) {
 	auto lines = pstateSectionLines(section, table);
-	if (lines.empty() && lines.size() < index + 1)
+	if (index < 0 || static_cast<size_t>(index) >= lines.size())
 		return std::nullopt;
 
 	auto line = lines[index];

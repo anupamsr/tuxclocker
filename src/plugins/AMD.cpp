@@ -471,7 +471,7 @@ std::vector<TreeNode<DeviceNode>> getFanSpeedWriteRX7000(AMDGPUData data) {
 	auto tempRange = tempRangeFromContents(*contents);
 	auto speedRange = speedRangeFromContents(*contents);
 	// We only need this for point count
-	auto pointCount = fanCurveTempsFromContents(*contents).size();
+	auto pointCount = static_cast<int>(fanCurveTempsFromContents(*contents).size());
 	if (!tempRange.has_value() || !speedRange.has_value() || pointCount == 0)
 		return {};
 
@@ -882,7 +882,7 @@ std::vector<TreeNode<DeviceNode>> getVoltFreqNodes(AMDGPUData data) {
 
 	auto lines = pstateSectionLines("OD_VDDC_CURVE", *tableContents);
 	char name[32];
-	for (int i = 0; i < lines.size(); i++) {
+	for (int i = 0; i < static_cast<int>(lines.size()); i++) {
 		snprintf(name, 32, "%s %i", _("Point"), i);
 
 		DeviceNode node{
@@ -908,7 +908,7 @@ std::vector<TreeNode<DeviceNode>> getCorePStateNodes(AMDGPUData data) {
 
 	auto lines = pstateSectionLines("OD_SCLK", *tableContents);
 	char name[32];
-	for (int i = 0; i < lines.size(); i++) {
+	for (int i = 0; i < static_cast<int>(lines.size()); i++) {
 		snprintf(name, 32, "%s %i", _("State"), i);
 
 		DeviceNode node{
@@ -934,7 +934,7 @@ std::vector<TreeNode<DeviceNode>> getMemoryPStateNodes(AMDGPUData data) {
 
 	auto lines = pstateSectionLines("OD_MCLK", *tableContents);
 	char name[32];
-	for (int i = 0; i < lines.size(); i++) {
+	for (int i = 0; i < static_cast<int>(lines.size()); i++) {
 		snprintf(name, 32, "%s %i", _("State"), i);
 
 		DeviceNode node{
@@ -983,7 +983,7 @@ std::vector<TreeNode<DeviceNode>> getForcePerfLevel(AMDGPUData data) {
 		if (!string.has_value())
 			return std::nullopt;
 
-		for (int i = 0; i < performanceLevelEnumVec.size(); i++) {
+		for (size_t i = 0; i < performanceLevelEnumVec.size(); i++) {
 			if (string->find(performanceLevelSysFsNames[i]) != std::string::npos)
 				return performanceLevelEnumVec[i].key;
 		}
@@ -1218,7 +1218,7 @@ std::vector<TreeNode<DeviceNode>> getCoreVoltageOffset(AMDGPUData data) {
 		auto isNewline = [](char c) { return c == '\n'; };
 		auto lines = fplus::split_by(isNewline, false, *contents);
 
-		for (int i = 0; i < lines.size(); i++) {
+		for (size_t i = 0; i < lines.size(); i++) {
 			if (lines[i].find("OD_VDDGFX_OFFSET") != std::string::npos &&
 			    i + 1 < lines.size()) {
 				// Next line is the value
