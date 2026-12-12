@@ -9,7 +9,7 @@ const char *fanCurvePath = PROJECT_ROOT "/doc/amd-pptables/rx7000-fancurve";
 const char *fileErrorMessage = "Couldn't read sample file";
 
 int test(std::vector<std::function<int()>> funcs) {
-	for (int i = 0; i < funcs.size() - 1; i++) {
+	for (size_t i = 0; i + 1 < funcs.size(); i++) {
 		auto ret = funcs[i]();
 		if (ret != 0)
 			return ret;
