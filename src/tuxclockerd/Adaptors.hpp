@@ -29,34 +29,25 @@ Q_DECLARE_METATYPE(TCDBus::Result<QDBusVariant>)
 Q_DECLARE_METATYPE(TCDBus::Result<QString>)
 
 
-/* Slots that change something run their action only after polkit has agreed. The
- * reply is sent later, so the value the slot returns is ignored.
- * The adaptor has to derive from QDBusContext itself (not through a helper class):
- * Qt finds the context with qt_metacast("QDBusContext"), and moc only knows about direct
- * bases. Without that, message() and setDelayedReply() would use a null context. */
+/* Slots that change something run their action only after polkit has agreed. The slot
+ * takes the call's QDBusMessage as its last argument (Qt fills it in and hides it from
+ * the D-Bus signature) and the reply is sent later, so the value the slot returns is
+ * ignored. QDBusContext isn't used: Qt doesn't set it for adaptors. */
 template <typename R>
-R authorizedCall(ProfileManager &profiles, QDBusContext &ctx, const QDBusMessage &msg,
-    const QDBusConnection &conn, std::function<void()> delayReply, std::function<R()> action,
+R authorized(ProfileManager &profiles, const QDBusMessage &msg, std::function<R()> action,
     R placeholder) {
 	auto auth = profiles.authorizer();
 	if (!auth)
 		return action();
-	Q_UNUSED(ctx);
-	delayReply();
+	msg.setDelayedReply(true);
 	auth->check(msg.service(), [=](bool ok) {
-		conn.send(ok ? msg.createReply(QVariant::fromValue(action()))
-			     : msg.createErrorReply("org.tuxclocker.Error.NotAuthorized",
-				   "Not authorized to change settings"));
+		QDBusConnection::systemBus().send(
+		    ok ? msg.createReply(QVariant::fromValue(action()))
+		       : msg.createErrorReply("org.tuxclocker.Error.NotAuthorized",
+			     "Not authorized to change settings"));
 	});
 	return placeholder;
 }
-
-#define TC_AUTHORIZED_MEMBER \
-	template <typename R> \
-	R authorized(ProfileManager &profiles, std::function<R()> action, R placeholder) { \
-		return authorizedCall<R>(profiles, *this, message(), connection(), \
-		    [this] { setDelayedReply(true); }, action, placeholder); \
-	}
 
 /* On success, returns the value, on error 'error' field is set and the error
    code is stored in 'value' */
@@ -112,9 +103,8 @@ Q_DECLARE_METATYPE(TCDBus::Result<int>)
 Q_DECLARE_METATYPE(TCDBus::Result<double>)
 Q_DECLARE_METATYPE(TCDBus::Result<uint>)
 
-class AssignableAdaptor : public QDBusAbstractAdaptor, protected QDBusContext {
+class AssignableAdaptor : public QDBusAbstractAdaptor {
 public:
-	TC_AUTHORIZED_MEMBER
 	explicit AssignableAdaptor(
 	    QObject *obj, Assignable a, const QString &path, ProfileManager &profiles)
 	    : QDBusAbstractAdaptor(obj), m_assignable(a), m_path(path), m_profiles(profiles),
@@ -199,11 +189,11 @@ public Q_SLOTS:
 		return retval;
 	}
 	// Takes a CurveSpec as JSON
-	TCDBus::Result<int> setCurve(QString json) {
+	TCDBus::Result<int> setCurve(QString json, const QDBusMessage &message) {
 		auto spec = TuxClocker::CurveSpec::fromJson(json);
 		if (!spec.has_value())
 			return {true, static_cast<int>(AssignmentError::InvalidArgument)};
-		return authorized<TCDBus::Result<int>>(m_profiles,
+		return authorized<TCDBus::Result<int>>(m_profiles, message,
 		    [this, spec = *spec]() -> TCDBus::Result<int> {
 			    auto err = m_profiles.setCurve(m_path, spec);
 			    if (err.has_value())
@@ -214,8 +204,8 @@ public Q_SLOTS:
 	}
 	// Stops the curve, returns to the factory value (or automatic control) and
 	// removes the setting from the active profile
-	TCDBus::Result<int> resetToDefault() {
-		return authorized<TCDBus::Result<int>>(m_profiles,
+	TCDBus::Result<int> resetToDefault(const QDBusMessage &message) {
+		return authorized<TCDBus::Result<int>>(m_profiles, message,
 		    [this]() -> TCDBus::Result<int> {
 			    auto err = m_profiles.resetToDefault(m_path);
 			    if (err.has_value())
@@ -224,9 +214,9 @@ public Q_SLOTS:
 		    },
 		    {false, 0});
 	}
-	TCDBus::Result<int> assign(QDBusVariant arg_) {
+	TCDBus::Result<int> assign(QDBusVariant arg_, const QDBusMessage &message) {
 		return authorized<TCDBus::Result<int>>(
-		    m_profiles, [this, v = arg_.variant()] { return doAssign(v); }, {false, 0});
+		    m_profiles, message, [this, v = arg_.variant()] { return doAssign(v); }, {false, 0});
 	}
 private:
 	TCDBus::Result<int> doAssign(const QVariant &v) {
@@ -336,9 +326,8 @@ private:
 };
 
 // Profiles live in the daemon; this is the whole interface the GUI needs for them
-class ProfilesAdaptor : public QDBusAbstractAdaptor, protected QDBusContext {
+class ProfilesAdaptor : public QDBusAbstractAdaptor {
 public:
-	TC_AUTHORIZED_MEMBER
 	explicit ProfilesAdaptor(QObject *obj, ProfileManager &profiles)
 	    : QDBusAbstractAdaptor(obj), m_profiles(profiles) {
 		qDBusRegisterMetaType<TCDBus::Result<QString>>();
@@ -359,30 +348,30 @@ public Q_SLOTS:
 		return {false, QString::fromUtf8(json)};
 	}
 	// The following return an error message on failure, otherwise an empty string
-	TCDBus::Result<QString> create(QString name, QString copyFrom) {
-		return change([=] { return m_profiles.create(name, copyFrom); });
+	TCDBus::Result<QString> create(QString name, QString copyFrom, const QDBusMessage &message) {
+		return change(message, [=] { return m_profiles.create(name, copyFrom); });
 	}
-	TCDBus::Result<QString> rename(QString from, QString to) {
-		return change([=] { return m_profiles.rename(from, to); });
+	TCDBus::Result<QString> rename(QString from, QString to, const QDBusMessage &message) {
+		return change(message, [=] { return m_profiles.rename(from, to); });
 	}
-	TCDBus::Result<QString> remove(QString name) {
-		return change([=] { return m_profiles.remove(name); });
+	TCDBus::Result<QString> remove(QString name, const QDBusMessage &message) {
+		return change(message, [=] { return m_profiles.remove(name); });
 	}
 	// Makes the profile the active one and applies it
-	TCDBus::Result<QString> activate(QString name) {
-		return change([=] { return m_profiles.activate(name); });
+	TCDBus::Result<QString> activate(QString name, const QDBusMessage &message) {
+		return change(message, [=] { return m_profiles.activate(name); });
 	}
 	// See ProfileManager::importLegacy
-	TCDBus::Result<QString> importLegacy(QString json) {
-		return change([=]() -> std::optional<QString> {
+	TCDBus::Result<QString> importLegacy(QString json, const QDBusMessage &message) {
+		return change(message, [=]() -> std::optional<QString> {
 			auto doc = QJsonDocument::fromJson(json.toUtf8());
 			if (!doc.isObject())
 				return QString{"Malformed JSON"};
 			return m_profiles.importLegacy(doc.object());
 		});
 	}
-	TCDBus::Result<QString> setApplyAtStartup(bool apply) {
-		return change([=] { return m_profiles.setApplyAtStartup(apply); });
+	TCDBus::Result<QString> setApplyAtStartup(bool apply, const QDBusMessage &message) {
+		return change(message, [=] { return m_profiles.setApplyAtStartup(apply); });
 	}
 Q_SIGNALS:
 	void profilesChanged();
@@ -393,9 +382,9 @@ private:
 	Q_PROPERTY(QString activeProfile READ activeProfile_)
 	Q_PROPERTY(bool applyAtStartup READ applyAtStartup_)
 
-	TCDBus::Result<QString> change(std::function<std::optional<QString>()> action) {
+	TCDBus::Result<QString> change(const QDBusMessage &message, std::function<std::optional<QString>()> action) {
 		return authorized<TCDBus::Result<QString>>(
-		    m_profiles, [action] { return result(action()); }, {false, QString{}});
+		    m_profiles, message, [action] { return result(action()); }, {false, QString{}});
 	}
 	static TCDBus::Result<QString> result(const std::optional<QString> &err) {
 		return err.has_value() ? TCDBus::Result<QString>{true, *err}
