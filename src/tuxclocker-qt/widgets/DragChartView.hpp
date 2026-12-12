@@ -4,6 +4,8 @@
 #include <QtCharts/QScatterSeries>
 #include <QLabel>
 #include <QValueAxis>
+#include <Curve.hpp>
+#include <optional>
 
 
 
@@ -14,6 +16,12 @@ public:
 	QValueAxis &yAxis() { return m_yAxis; }
 
 	void setVector(const QVector<QPointF> vector);
+	void setInterpolation(TuxClocker::Interpolation interp);
+	TuxClocker::Interpolation interpolation() const { return m_interp; }
+	// Current input reading, drawn as a marker on the curve. Empty hides it
+	void setMarkerX(std::optional<double> x);
+	// Move or add a point so the table can edit the chart
+	void replacePoints(const QVector<QPointF> &points) { setVector(points); }
 	QVector<QPointF> vector() { return m_series.points(); }
 	// Clear the points and set new range
 	void setRange(qreal xmin, qreal xmax, qreal ymin, qreal ymax);
@@ -65,6 +73,8 @@ private:
 	static QString labelText(const QPointF &chartPoint);
 
 	QScatterSeries m_series;
+	TuxClocker::Interpolation m_interp = TuxClocker::Interpolation::Linear;
+	std::optional<double> m_markerX;
 	QPoint m_dragStartPosition;
 	bool m_dragCanStart; // Was a point clicked and not released before drag should start
 	bool m_dragActive;

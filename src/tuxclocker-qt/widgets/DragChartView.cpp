@@ -1,6 +1,7 @@
 #include "DragChartView.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <QDebug>
 #include <QToolTip>
 #include <QApplication>
@@ -173,6 +174,17 @@ QPoint DragChartView::toolTipOffset1(const QPointF &chartPos) {
 
 void DragChartView::setVector(const QVector<QPointF> vector) { m_series.replace(vector); }
 
+void DragChartView::setInterpolation(TuxClocker::Interpolation interp) {
+	m_interp = interp;
+	chart()->update();
+	viewport()->update();
+}
+
+void DragChartView::setMarkerX(std::optional<double> x) {
+	m_markerX = x;
+	viewport()->update();
+}
+
 void DragChartView::setRange(qreal xmin, qreal xmax, qreal ymin, qreal ymax) {
 	m_series.clear();
 	m_xAxis.setRange(xmin, xmax);
@@ -251,10 +263,17 @@ void DragChartView::mouseMoveEvent(QMouseEvent *event) {
 	}
 	moveEventCount++;
 
+	// Whole numbers are what the hardware takes, so snap unless Shift is held
+	auto snap = [event](QPointF p) {
+		if (event->modifiers() & Qt::ShiftModifier)
+			return p;
+		return QPointF{std::round(p.x()), std::round(p.y())};
+	};
+
 	// Don't move point out of bounds
 	if (m_limitRect.contains(chart()->mapToValue(event->pos()))) {
-		replaceMovedPoint(
-		    m_latestScatterPoint, chart()->mapToValue(event->pos(), &m_series));
+		replaceMovedPoint(m_latestScatterPoint,
+		    snap(chart()->mapToValue(event->pos(), &m_series)));
 	} else {
 		QPointF point(chart()->mapToValue(event->pos()));
 		// Set the point value to the constraint where it exceeds it
@@ -270,7 +289,7 @@ void DragChartView::mouseMoveEvent(QMouseEvent *event) {
 		if (chart()->mapToValue(event->pos()).y() < m_limitRect.bottom()) {
 			point.setY(m_limitRect.bottom());
 		}
-		replaceMovedPoint(m_latestScatterPoint, point);
+		replaceMovedPoint(m_latestScatterPoint, snap(point));
 	}
 }
 
@@ -279,7 +298,10 @@ void DragChartView::mouseReleaseEvent(QMouseEvent *event) {
 
 	if (!m_scatterPressed && m_limitRect.contains(chart()->mapToValue(event->pos()))) {
 		// Add a new point to series
-		m_series.append(chart()->mapToValue(event->pos()));
+		auto point = chart()->mapToValue(event->pos());
+		if (!(event->modifiers() & Qt::ShiftModifier))
+			point = QPointF{std::round(point.x()), std::round(point.y())};
+		m_series.append(point);
 	}
 
 	m_toolTipLabel->hide();
@@ -351,24 +373,48 @@ void DragChartView::drawForeground(QPainter *painter, const QRectF &rect) {
 	path.moveTo(start);
 	path.lineTo(first);
 
-	// Between points
-	if (points.length() > 1) {
-		for (auto &point : points) {
-			auto realPos = chart()->mapToPosition(point);
-			path.lineTo(realPos);
-			path.moveTo(realPos);
+	// Between points: sample the actual curve so smoothing is visible
+	std::vector<TuxClocker::CurvePoint> cps;
+	for (auto &point : points)
+		cps.push_back({point.x(), point.y()});
+	auto curve = TuxClocker::Curve::create(cps, m_interp);
+
+	if (curve.has_value()) {
+		auto left = chart()->mapToPosition(QPointF{points.first().x(), 0}).x();
+		auto right = chart()->mapToPosition(QPointF{points.last().x(), 0}).x();
+		// About 2 pixels per step
+		for (auto px = left; px < right; px += 2) {
+			auto x = chart()->mapToValue(QPointF{px, 0}).x();
+			path.lineTo(chart()->mapToPosition(QPointF{x, curve->evaluate(x)}));
 		}
+	}
+	else {
+		// Duplicate x: not a function, so show the points as they are
+		for (auto &point : points)
+			path.lineTo(chart()->mapToPosition(point));
 	}
 
 	// Last point -> right edge
 	auto last = chart()->mapToPosition(points.last());
 	auto end = chart()->mapToPosition(QPointF{m_xAxis.max(), points.last().y()});
 
-	path.moveTo(last);
+	path.lineTo(last);
 	path.lineTo(end);
 
 	painter->setPen(fillerLinePen());
 	painter->drawPath(path);
+
+	// Where the input is right now, and what the curve makes of it
+	if (m_markerX.has_value() && curve.has_value()) {
+		auto pos = chart()->mapToPosition(QPointF{*m_markerX, curve->evaluate(*m_markerX)});
+		if (chart()->plotArea().contains(pos)) {
+			painter->setPen(QPen{QPalette().color(QPalette::Text), 1, Qt::DashLine});
+			auto area = chart()->plotArea();
+			painter->drawLine(QPointF{pos.x(), area.top()}, QPointF{pos.x(), area.bottom()});
+			painter->setBrush(QPalette().color(QPalette::Text));
+			painter->drawEllipse(pos, 5, 5);
+		}
+	}
 
 	QChartView::drawForeground(painter, rect);
 }

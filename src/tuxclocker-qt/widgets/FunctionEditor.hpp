@@ -19,6 +19,8 @@
 #include <patterns.hpp>
 #include <QAbstractItemView>
 #include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QTableWidget>
 #include <QDebug>
 #include <QHeaderView>
 #include <QGridLayout>
@@ -90,6 +92,28 @@ private:
 
 	void selectReadable(const QModelIndex &proxyIndex);
 	void clearReadable();
+	// Keep the table and the chart showing the same points
+	void pointsToTable(const QVector<QPointF> &points);
+	void tableToPoints();
+	void applyXRange(std::optional<QString> unit, std::optional<double> reading);
+	void connectMarker(DynamicReadableProxy *proxy);
+
+	QComboBox *m_interpCombo;
+	QDoubleSpinBox *m_hysteresisBox;
+	QTableWidget *m_table;
+	QPushButton *m_addPoint, *m_removePoint;
+	bool m_syncing = false;
+	// Keeps the poller running while the editor is shown, for the live marker
+	bool m_held = false;
+	QMetaObject::Connection m_markerConnection;
+	DynamicReadableProxy *m_markerProxy = nullptr;
+	// Not editable here, but kept when editing an existing curve
+	TuxClocker::CurveSpec m_specBase;
+
+protected:
+	void showEvent(QShowEvent *) override;
+	void hideEvent(QHideEvent *) override;
+private:
 
 	QString disabledReason() {
 		QString reason;
