@@ -1,0 +1,12 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@ --buildsystem=meson
+
+override_dh_auto_configure:
+	dh_auto_configure -- -Dtest=false -Drequire-nvidia=true
+
+# The unit (installed by meson) is only used through D-Bus activation (SystemdService= in
+# org.tuxclocker.service), so don't enable or start it at install time
+override_dh_installsystemd:
+	dh_installsystemd --no-enable --no-start
