@@ -7,7 +7,7 @@
 //   dynamic:    unit?
 //   static:     unit?, value
 //   assignable: unit?, info: {type:"range", min, max, integer} | {type:"enum", entries:[{key,name}]},
-//               value?, default?, hasReset, curve?, curveState
+//               value?, default?, hasReset, inProfile, curve?, curveState
 // readAll: {path: value | null} for every dynamic readable
 
 #include "ProfileManager.hpp"

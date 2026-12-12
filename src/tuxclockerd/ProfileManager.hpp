@@ -11,6 +11,7 @@
 #include <Device.hpp>
 #include <map>
 #include <optional>
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 
@@ -45,6 +46,11 @@ public:
 	std::optional<QString> remove(const QString &name);
 	std::optional<QString> rename(const QString &from, const QString &to);
 	std::optional<QString> setApplyAtStartup(bool);
+	// Brings in profiles and factory values from the old per-user GUI configuration:
+	// {"profiles": {name: [{node, value | curve}]}, "defaults": {node: value},
+	//  "active": name, "applyAtStartup": bool}
+	// Existing profiles are left alone and nothing is applied.
+	std::optional<QString> importLegacy(const QJsonObject &);
 signals:
 	void profilesChanged();
 	void activeChanged(const QString &name);

@@ -362,6 +362,15 @@ public Q_SLOTS:
 	TCDBus::Result<QString> activate(QString name) {
 		return change([=] { return m_profiles.activate(name); });
 	}
+	// See ProfileManager::importLegacy
+	TCDBus::Result<QString> importLegacy(QString json) {
+		return change([=]() -> std::optional<QString> {
+			auto doc = QJsonDocument::fromJson(json.toUtf8());
+			if (!doc.isObject())
+				return QString{"Malformed JSON"};
+			return m_profiles.importLegacy(doc.object());
+		});
+	}
 	TCDBus::Result<QString> setApplyAtStartup(bool apply) {
 		return change([=] { return m_profiles.setApplyAtStartup(apply); });
 	}

@@ -53,6 +53,8 @@ public:
 	std::optional<Setting> defaultFor(const QString &node) const;
 	// Only stores if there's no default yet
 	void setDefaultIfAbsent(const Setting &);
+	// Replaces an existing default, for values known to predate ours
+	void setDefault(const Setting &);
 private:
 	QString m_profilesDir, m_stateDir;
 	std::map<QString, Profile> m_profiles;

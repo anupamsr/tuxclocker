@@ -69,6 +69,9 @@ static QJsonObject assignableJson(const QString &path, Assignable a, ProfileMana
 	if (def.has_value())
 		o["default"] = def->value;
 	o["hasReset"] = a.hasReset();
+	// Whether the active profile changes this node
+	auto active = profiles.store().profile(profiles.store().activeProfile());
+	o["inProfile"] = active.has_value() && active->count(path) > 0;
 
 	auto spec = profiles.curves().curve(path);
 	if (spec.has_value())

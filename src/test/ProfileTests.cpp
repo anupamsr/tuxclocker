@@ -2,6 +2,7 @@
 #include <ProfileManager.hpp>
 #include <QCoreApplication>
 #include <QDir>
+#include <QJsonDocument>
 #include <QTemporaryDir>
 
 using namespace TuxClocker;
@@ -131,6 +132,37 @@ int main(int argc, char **argv) {
 	CHECK(!m.setApplyAtStartup(true).has_value());
 	m.applyAtStartup();
 	CHECK(a.value == 7);
+
+	// Legacy import: unknown devices and existing profiles are skipped, nothing is applied
+	{
+		QTemporaryDir tmp3;
+		ProfileStore store3{tmp3.filePath("etc"), tmp3.filePath("var")};
+		CurveController curves3;
+		ProfileManager m3{store3, curves3};
+		Offset c{0};
+		m3.registerAssignable("/c", "GPU / C", c.assignable());
+		c.value = 80;
+		auto json = QJsonDocument::fromJson(R"({
+			"profiles": {
+				"Old": [{"node": "/c", "value": 42}, {"node": "/gone", "value": 1}],
+				"Default": [{"node": "/c", "value": 1}],
+				"bad/name": []
+			},
+			"defaults": {"/c": 7, "/gone": 3},
+			"active": "Old",
+			"applyAtStartup": true
+		})");
+		CHECK(!m3.importLegacy(json.object()).has_value());
+		CHECK(store3.profiles() == (QStringList{"Default", "Old"}));
+		CHECK(store3.profile("Old")->size() == 1);
+		CHECK(store3.profile("Old")->at("/c").name == "GPU / C");
+		CHECK(store3.profile("Default")->empty());
+		// The old GUI's default wins over the value the daemon saw
+		CHECK(store3.defaultFor("/c")->value.toInt() == 7);
+		CHECK(store3.activeProfile() == "Old");
+		CHECK(store3.applyAtStartup());
+		CHECK(c.value == 80);
+	}
 
 	if (failures)
 		std::cerr << failures << " check(s) failed\n";

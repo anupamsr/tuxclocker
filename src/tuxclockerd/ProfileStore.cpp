@@ -272,3 +272,9 @@ void ProfileStore::setDefaultIfAbsent(const Setting &setting) {
 	if (auto err = saveDefaults())
 		qWarning() << *err;
 }
+
+void ProfileStore::setDefault(const Setting &setting) {
+	m_defaults[setting.node] = setting;
+	if (auto err = saveDefaults())
+		qWarning() << *err;
+}

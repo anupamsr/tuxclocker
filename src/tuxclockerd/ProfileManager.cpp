@@ -1,6 +1,7 @@
 #include "ProfileManager.hpp"
 
 #include <QDebug>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <type_traits>
 #include <variant>
@@ -195,4 +196,53 @@ std::optional<QString> ProfileManager::rename(const QString &from, const QString
 
 std::optional<QString> ProfileManager::setApplyAtStartup(bool apply) {
 	return m_store.setApplyAtStartup(apply);
+}
+
+std::optional<QString> ProfileManager::importLegacy(const QJsonObject &obj) {
+	auto profiles = obj["profiles"].toObject();
+	for (auto name = profiles.begin(); name != profiles.end(); ++name) {
+		if (m_store.profile(name.key()).has_value() || !ProfileStore::validName(name.key())) {
+			qWarning() << "Not importing profile" << name.key();
+			continue;
+		}
+		if (auto err = m_store.create(name.key()))
+			return err;
+		for (auto entry : name.value().toArray()) {
+			auto e = entry.toObject();
+			auto path = e["node"].toString();
+			auto node = m_nodes.find(path);
+			// Devices that are gone can't be configured
+			if (node == m_nodes.end())
+				continue;
+			ProfileStore::Setting setting{node->second.name, path, e["value"], std::nullopt};
+			if (e["curve"].isObject()) {
+				auto spec = CurveSpec::fromJson(e["curve"].toObject());
+				if (!spec.has_value())
+					continue;
+				setting.curve = spec->toJson();
+			} else if (!e["value"].isDouble())
+				continue;
+			if (auto err = m_store.record(name.key(), setting))
+				return err;
+		}
+	}
+
+	// The old GUI recorded the values nodes had when it first saw them. That's before it
+	// changed anything, unlike what the daemon saw if it started with settings applied
+	auto defaults = obj["defaults"].toObject();
+	for (auto it = defaults.begin(); it != defaults.end(); ++it) {
+		auto node = m_nodes.find(it.key());
+		if (node != m_nodes.end() && it.value().isDouble() && !node->second.assignable.hasReset())
+			m_store.setDefault({node->second.name, it.key(), it.value(), std::nullopt});
+	}
+
+	auto active = obj["active"].toString();
+	if (!active.isEmpty() && m_store.profile(active).has_value())
+		if (auto err = m_store.setActiveProfile(active))
+			return err;
+	if (obj.contains("applyAtStartup"))
+		if (auto err = m_store.setApplyAtStartup(obj["applyAtStartup"].toBool()))
+			return err;
+	emit profilesChanged();
+	return std::nullopt;
 }
