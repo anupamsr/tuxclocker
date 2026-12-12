@@ -448,7 +448,16 @@ std::vector<TreeNode<DeviceNode>> getFanSpeedWrite(AMDGPUData data) {
 		return AssignmentError::UnknownError;
 	};
 
-	Assignable a{setFunc, range, getFunc, _("%")};
+	// Writing '2' to pwm1_enable gives control back to the firmware
+	char enablePath[96];
+	snprintf(enablePath, 96, "%s/pwm1_enable", data.hwmonPath.c_str());
+	auto resetFunc = [=]() -> std::optional<AssignmentError> {
+		if (std::ofstream{enablePath} << "2")
+			return std::nullopt;
+		return AssignmentError::UnknownError;
+	};
+
+	Assignable a{setFunc, range, getFunc, _("%"), resetFunc};
 
 	return {DeviceNode{
 	    .name = _("Fan Speed"),
@@ -501,9 +510,17 @@ std::vector<TreeNode<DeviceNode>> getFanSpeedWriteRX7000(AMDGPUData data) {
 		return AssignmentError::UnknownError;
 	};
 
+	// Same as the 'Automatic' option of the fan mode: restore the default fan curve
+	auto resetFunc = [=]() -> std::optional<AssignmentError> {
+		std::ofstream file{fanCurvePath};
+		if (file.good() && file << "r")
+			return std::nullopt;
+		return AssignmentError::UnknownError;
+	};
+
 	return {DeviceNode{
 	    .name = _("Fan Speed"),
-	    .interface = Assignable{setFunc, *speedRange, getFunc, _("%")},
+	    .interface = Assignable{setFunc, *speedRange, getFunc, _("%"), resetFunc},
 	    .hash = md5(data.identifier + "RX7000 Fan Speed"),
 	}};
 }

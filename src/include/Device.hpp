@@ -49,11 +49,13 @@ public:
 	    const std::function<std::optional<AssignmentError>(AssignmentArgument)> assignmentFunc,
 	    AssignableInfo info,
 	    const std::function<std::optional<AssignmentArgument>()> currentValueFunc,
-	    std::optional<std::string> unit = std::nullopt) {
+	    std::optional<std::string> unit = std::nullopt,
+	    const std::function<std::optional<AssignmentError>()> resetFunc = nullptr) {
 		m_assignmentFunc = assignmentFunc;
 		m_assignableInfo = info;
 		m_currentValueFunc = currentValueFunc;
 		m_unit = unit;
+		m_resetFunc = resetFunc;
 	}
 	std::optional<AssignmentError> assign(AssignmentArgument arg) {
 		return m_assignmentFunc(arg);
@@ -62,11 +64,20 @@ public:
 	std::optional<AssignmentArgument> currentValue() { return m_currentValueFunc(); }
 	AssignableInfo assignableInfo() { return m_assignableInfo; }
 	std::optional<std::string> unit() { return m_unit; }
+	// Return to the hardware's own control, eg. automatic fan speed. Not every
+	// Assignable has one.
+	bool hasReset() const { return static_cast<bool>(m_resetFunc); }
+	std::optional<AssignmentError> reset() {
+		if (!m_resetFunc)
+			return AssignmentError::UnknownError;
+		return m_resetFunc();
+	}
 private:
 	AssignableInfo m_assignableInfo;
 	std::function<std::optional<AssignmentError>(AssignmentArgument)> m_assignmentFunc;
 	std::function<std::optional<AssignmentArgument>()> m_currentValueFunc;
 	std::optional<std::string> m_unit;
+	std::function<std::optional<AssignmentError>()> m_resetFunc;
 };
 
 class DynamicReadable {

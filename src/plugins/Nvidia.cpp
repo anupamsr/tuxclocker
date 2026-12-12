@@ -498,7 +498,11 @@ std::vector<TreeNode<DeviceNode>> getFanSpeedWrite(NvidiaGPUData data) {
 		return fromNVMLRet(ret);
 	};
 
-	Assignable a{setFunc, Range<int>{0, 100}, getFunc, _("%")};
+	auto resetFunc = [=]() -> std::optional<AssignmentError> {
+		return fromNVMLRet(nvmlDeviceSetDefaultFanSpeed_v2(data.devHandle, id));
+	};
+
+	Assignable a{setFunc, Range<int>{0, 100}, getFunc, _("%"), resetFunc};
 
 	fanId++;
 	if (getFunc().has_value())
