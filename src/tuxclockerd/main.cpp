@@ -1,8 +1,12 @@
 #include <DBusTypes.hpp>
 #include <iostream>
 #include <libintl.h>
+#include <signal.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QSocketNotifier>
 #include <QDBusConnection>
 #include <QDBusError>
 #include <QDBusMetaType>
@@ -12,6 +16,7 @@
 #include <Tree.hpp>
 
 #include "AdaptorFactory.hpp"
+#include "CurveController.hpp"
 
 using namespace TuxClocker;
 using namespace TuxClocker::Device;
@@ -19,6 +24,26 @@ using namespace TuxClocker::Plugin;
 using namespace mpark::patterns;
 
 namespace TCDBus = TuxClocker::DBus;
+
+// systemd stops the daemon with SIGTERM. Quitting through the event loop instead
+// of dying lets us hand fans back to the hardware first
+static int g_signalFds[2];
+
+static void signalHandler(int) {
+	char c = 1;
+	ssize_t r = write(g_signalFds[0], &c, 1);
+	(void) r;
+}
+
+static bool installSignalHandlers() {
+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, g_signalFds) != 0)
+		return false;
+	struct sigaction sa {};
+	sa.sa_handler = signalHandler;
+	sigemptyset(&sa.sa_mask);
+	sa.sa_flags = SA_RESTART;
+	return sigaction(SIGTERM, &sa, nullptr) == 0 && sigaction(SIGINT, &sa, nullptr) == 0;
+}
 
 int main(int argc, char **argv) {
 	QCoreApplication a(argc, argv);
@@ -34,14 +59,26 @@ int main(int argc, char **argv) {
 	bind_textdomain_codeset("tuxclocker", "UTF-8");
 	textdomain("tuxclocker");
 
+	if (!installSignalHandlers())
+		qWarning("Couldn't install signal handlers: fans won't be reset on shutdown");
+	QSocketNotifier signalNotifier{g_signalFds[1], QSocketNotifier::Read};
+	QObject::connect(&signalNotifier, &QSocketNotifier::activated, [&] {
+		char c;
+		ssize_t r = read(g_signalFds[1], &c, 1);
+		(void) r;
+		a.quit();
+	});
+
 	auto connection = QDBusConnection::systemBus();
+	// Declared before the adaptors that refer to it
+	CurveController curves;
 	auto plugins = DevicePlugin::loadPlugins();
 	QVector<QDBusAbstractAdaptor *> adaptors;
 	QObject root;
 	TreeNode<TCDBus::DeviceNode> dbusRootNode;
 
 	std::function<void(TreeNode<DeviceNode>, QString, TreeNode<TCDBus::DeviceNode> *)> traverse;
-	traverse = [&traverse, &connection, &adaptors, &root](TreeNode<DeviceNode> node,
+	traverse = [&traverse, &connection, &adaptors, &root, &curves](TreeNode<DeviceNode> node,
 		       QString parentPath, TreeNode<TCDBus::DeviceNode> *dbusNode) {
 		auto obj = new QObject(&root); // Is destroyed when root goes out of scope
 		auto objName = QString::fromStdString(node.value().hash).replace(" ", "");
@@ -50,7 +87,8 @@ int main(int argc, char **argv) {
 		adaptors.append(new NodeAdaptor(obj, node.value()));
 		if_let(pattern(some(arg)) = node.value().interface) = [&](auto iface) {
 			if_let(pattern(some(arg)) =
-				   AdaptorFactory::adaptor(obj, iface)) = [&](auto adaptor) {
+				   AdaptorFactory::adaptor(
+					   obj, iface, thisPath, curves)) = [&](auto adaptor) {
 				adaptors.append(adaptor);
 				// TODO: don't hardcode interface name
 				// Maybe create an intermediate class that contains the interface
@@ -99,5 +137,8 @@ int main(int argc, char **argv) {
 		qDebug() << "errcode" << connection.lastError().type();
 	}
 
-	return a.exec();
+	auto ret = a.exec();
+	// Give fans controlled by curves back to the hardware
+	curves.stopAll();
+	return ret;
 }

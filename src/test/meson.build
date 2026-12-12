@@ -24,3 +24,18 @@ if get_option('test')
 
 	test('Curve', curvetests, protocol : 'exitcode')
 endif
+
+if get_option('test')
+	qt6_test = import('qt6')
+	controller_moc = qt6_test.preprocess(moc_headers : ['../tuxclockerd/CurveController.hpp'],
+		dependencies : qt6_core_dep)
+
+	controllertests = executable('curvecontrollertest',
+		'CurveControllerTests.cpp', '../tuxclockerd/CurveController.cpp', controller_moc,
+		override_options : ['cpp_std=c++17'],
+		include_directories : [ incdir, common_inc, '../tuxclockerd' ],
+		dependencies : qt6_core_dep,
+		link_with : libcommon)
+
+	test('Curve controller', controllertests, protocol : 'exitcode')
+endif

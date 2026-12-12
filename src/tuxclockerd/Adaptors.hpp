@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Adaptors.hpp"
+#include "CurveController.hpp"
 #include <DBusTypes.hpp>
 #include <Device.hpp>
 #include <Tree.hpp>
@@ -77,8 +77,9 @@ Q_DECLARE_METATYPE(TCDBus::Result<uint>)
 
 class AssignableAdaptor : public QDBusAbstractAdaptor {
 public:
-	explicit AssignableAdaptor(QObject *obj, Assignable a)
-	    : QDBusAbstractAdaptor(obj), m_assignable(a) {
+	explicit AssignableAdaptor(
+	    QObject *obj, Assignable a, const QString &path, CurveController &curves)
+	    : QDBusAbstractAdaptor(obj), m_assignable(a), m_path(path), m_curves(curves) {
 		qDBusRegisterMetaType<TCDBus::Range>();
 		qDBusRegisterMetaType<TCDBus::Enumeration>();
 		qDBusRegisterMetaType<QVector<TCDBus::Enumeration>>();
@@ -118,6 +119,17 @@ public:
 			});
 
 		m_dbusAssignableInfo = QDBusVariant(a_info);
+
+		connect(&m_curves, &CurveController::stateChanged, this,
+		    [this](const QString &path, const QString &state, const QString &message) {
+			    if (path == m_path)
+				    emit curveStateChanged(state, message);
+		    });
+	}
+	// JSON of the running curve, empty if there's none
+	QString curve_() {
+		auto spec = m_curves.curve(m_path);
+		return spec.has_value() ? spec->toJsonString() : QString{};
 	}
 	QDBusVariant assignableInfo_() { return m_dbusAssignableInfo; }
 	TCDBus::Result<QString> unit_() {
@@ -147,7 +159,24 @@ public Q_SLOTS:
 		    pattern(none) = [] {});
 		return retval;
 	}
+	// Takes a CurveSpec as JSON
+	TCDBus::Result<int> setCurve(QString json) {
+		auto spec = TuxClocker::CurveSpec::fromJson(json);
+		if (!spec.has_value())
+			return {true, static_cast<int>(AssignmentError::InvalidArgument)};
+		auto err = m_curves.setCurve(m_path, *spec);
+		if (err.has_value())
+			return {true, static_cast<int>(*err)};
+		return {false, 0};
+	}
+	// Stops the curve and returns to automatic control where possible
+	TCDBus::Result<int> clearCurve() {
+		m_curves.clearCurve(m_path);
+		return {false, 0};
+	}
 	TCDBus::Result<int> assign(QDBusVariant arg_) {
+		// A manual value replaces the curve
+		m_curves.release(m_path);
 		auto v = arg_.variant();
 
 		std::optional<AssignmentError> retval;
@@ -173,13 +202,19 @@ public Q_SLOTS:
 
 		return res;
 	}
+Q_SIGNALS:
+	// state is "running", "failed" or "stopped"
+	void curveStateChanged(QString state, QString message);
 private:
 	Q_OBJECT
 	Q_CLASSINFO("D-Bus Interface", "org.tuxclocker.Assignable")
 	Q_PROPERTY(QDBusVariant assignableInfo READ assignableInfo_)
 	Q_PROPERTY(TCDBus::Result<QString> unit READ unit_)
+	Q_PROPERTY(QString curve READ curve_)
 
 	Assignable m_assignable;
+	QString m_path;
+	CurveController &m_curves;
 	QDBusVariant m_dbusAssignableInfo;
 };
 
