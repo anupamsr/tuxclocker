@@ -1,7 +1,13 @@
 tuxclocker (2.0.0) unstable; urgency=medium
 
-  * Overhaul: fan curves run in the daemon, system-wide profiles, polkit
-    authorization, smoothed curves.
+  * Overhaul: fan curves run in the daemon and fall back to automatic fan
+    control when they stop, fail or the daemon exits.
+  * Profiles, factory defaults and the default profile are kept by the daemon
+    (/etc/tuxclocker/profiles, /var/lib/tuxclocker) and can be applied at boot.
+  * Changes are authorized through polkit (org.tuxclocker.modify).
+  * Smoothed (monotone cubic) curves with hysteresis, point table, live marker.
+  * Batched deviceTree/readAll D-Bus calls for a faster GUI start.
+  * Old per-user profiles are imported once on first start of the GUI.
 
  -- Anupam Srivastava <anupamsr1983@gmail.com>  Sat, 12 Dec 2026 00:00:00 +0000
 

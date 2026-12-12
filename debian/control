@@ -25,9 +25,9 @@ Homepage: https://github.com/Lurkki14/tuxclocker
 
 Package: tuxclocker
 Architecture: any
-Depends: dbus, ${misc:Depends}, ${shlibs:Depends}
+Depends: dbus, polkitd, ${misc:Depends}, ${shlibs:Depends}
 Description: hardware controlling and monitoring tool
  TuxClocker consists of a D-Bus daemon and a Qt GUI. It can read and write
  properties of GPUs and CPUs (fan speeds, clocks, power limits, governors),
- supports profiles, and can connect writable properties to readable ones
+ supports system-wide profiles, and can connect writable properties to readable ones
  (for example fan curves).

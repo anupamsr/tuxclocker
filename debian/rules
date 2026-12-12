@@ -6,7 +6,7 @@
 override_dh_auto_configure:
 	dh_auto_configure -- -Dtest=false -Drequire-nvidia=true
 
-# The unit (installed by meson) is only used through D-Bus activation (SystemdService= in
-# org.tuxclocker.service), so don't enable or start it at install time
+# Enable the unit at boot: profiles that are set to apply at startup (fan curves
+# included) need the daemon running before anyone logs in
 override_dh_installsystemd:
-	dh_installsystemd --no-enable --no-start
+	dh_installsystemd --name=tuxclockerd
