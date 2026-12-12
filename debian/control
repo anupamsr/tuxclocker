@@ -10,14 +10,15 @@ Build-Depends: debhelper-compat (= 13),
  libboost-system-dev,
  libdrm-dev,
  libnvidia-ml-dev,
- libqt5charts5-dev,
  libssl-dev,
  libx11-dev,
  libxext-dev,
  libxnvctrl-dev,
  meson,
  pkgconf,
- qtbase5-dev,
+ qt6-base-dev,
+ qt6-base-dev-tools,
+ qt6-charts-dev,
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
 Homepage: https://github.com/Lurkki14/tuxclocker
