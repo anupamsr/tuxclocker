@@ -129,7 +129,7 @@ std::optional<AssignmentArgument> toAssignmentArgument(TCD::Result<QDBusVariant>
 	if (res.error)
 		return std::nullopt;
 
-	auto type = static_cast<QMetaType::Type>(res.value.variant().type());
+	auto type = static_cast<QMetaType::Type>(res.value.variant().typeId());
 	auto v = res.value.variant();
 
 	switch (type) {

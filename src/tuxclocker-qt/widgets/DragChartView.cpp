@@ -246,8 +246,8 @@ void DragChartView::mouseMoveEvent(QMouseEvent *event) {
 		m_toolTipLabel->adjustSize();
 
 		// FIXME : doesn't work properly when screen is switched(?)
-		m_toolTipLabel->move(event->screenPos().toPoint() +
-				     toolTipOffset(this, event->windowPos().toPoint()));
+		m_toolTipLabel->move(event->globalPosition().toPoint() +
+				     toolTipOffset(this, event->scenePosition().toPoint()));
 	}
 	moveEventCount++;
 

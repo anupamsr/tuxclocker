@@ -35,7 +35,6 @@ QVariant toSettingsValue(const QVariant &v) {
 }
 
 QVariant fromSettingsValue(const QVariant &v) {
-	// Legacy binary format is deserialized by QSettings itself
 	if (v.userType() == QMetaType::QString) {
 		auto str = v.toString();
 		if (str.startsWith('{')) {

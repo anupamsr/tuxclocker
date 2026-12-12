@@ -210,14 +210,7 @@ SettingsData Settings::readSettings() {
 	} else
 		profile = std::nullopt;
 
-	// Older versions saved this as a binary QVector<QString>
-	QVector<QString> profiles;
-	auto profilesV = s.value("profiles");
-	if (profilesV.userType() == qMetaTypeId<QVector<QString>>())
-		profiles = qvariant_cast<QVector<QString>>(profilesV);
-	else
-		for (auto &p : profilesV.toStringList())
-			profiles.append(p);
+	QVector<QString> profiles = s.value("profiles").toStringList();
 
 	return SettingsData{
 	    .autoApplyProfile = s.value("autoApplyProfile").toBool(),
