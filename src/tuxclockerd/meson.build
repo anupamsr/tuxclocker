@@ -40,3 +40,17 @@ configure_file(input : 'org.tuxclocker.service.in',
 	install_dir : dbus_service_dir)
 
 
+
+# systemd unit referenced by SystemdService= in org.tuxclocker.service
+systemd_dep = dependency('systemd', required : false)
+if systemd_dep.found()
+	systemd_unit_dir = systemd_dep.get_variable(pkgconfig : 'systemdsystemunitdir',
+		pkgconfig_define : ['prefix', get_option('prefix')])
+else
+	systemd_unit_dir = join_paths(get_option('prefix'), 'lib', 'systemd', 'system')
+endif
+
+configure_file(input : 'tuxclockerd.service.in',
+	output : 'tuxclockerd.service',
+	configuration : dbus_conf_data,
+	install_dir : systemd_unit_dir)

@@ -1,0 +1,9 @@
+[Unit]
+Description=TuxClocker D-Bus daemon
+
+# Started on demand through D-Bus activation (see org.tuxclocker.service),
+# so there's no [Install] section
+[Service]
+Type=dbus
+BusName=org.tuxclocker
+ExecStart=@tuxclocker_daemon_path@
