@@ -37,6 +37,8 @@ libtuxclocker = shared_library('tuxclocker',
 	cpp_args : plugin_path_def,
 	install : true)
 
+subdir('common')
+
 if get_option('plugins')
 	subdir('plugins')
 endif

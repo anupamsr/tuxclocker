@@ -13,3 +13,14 @@ if get_option('test') and libdrm_dep.found() and libdrm_amdgpu.found()
 	test('AMD parsing', amdtests,
 		protocol : 'exitcode')
 endif
+
+if get_option('test')
+	curvetests = executable('curvetest',
+		'CurveTests.cpp',
+		override_options : ['cpp_std=c++17'],
+		include_directories : [ incdir, common_inc ],
+		dependencies : qt6_core_dep,
+		link_with : libcommon)
+
+	test('Curve', curvetests, protocol : 'exitcode')
+endif
