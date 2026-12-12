@@ -161,13 +161,18 @@ bool indexApplicableForIndex(QModelIndex &orig, QModelIndex &other) {
 void DeviceTreeView::dataChanged(
     const QModelIndex &topLeft, const QModelIndex &bottomRight, const QVector<int> &roles) {
 	auto assData = topLeft.data(DeviceModel::AssignableRole);
-	if (assData.isValid() && roles.contains(DeviceModel::AssignableRole)) {
+	// Setting the other nodes emits dataChanged again, don't recurse
+	if (!m_propagating && assData.isValid() && roles.contains(DeviceModel::AssignableRole)) {
+		m_propagating = true;
 		for (auto &index : m_editSelection) {
+			if (index == topLeft)
+				continue;
 			// See if node is applicable to being set the same value
 			// as the node the editor was opened for
 			if (indexApplicableForIndex(m_editedIndex, index))
 				model()->setData(index, assData, DeviceModel::AssignableRole);
 		}
+		m_propagating = false;
 	}
 	QTreeView::dataChanged(topLeft, bottomRight, roles);
 }

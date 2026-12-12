@@ -51,5 +51,6 @@ private:
 	// DeviceModel &m_deviceModel;
 	QModelIndexList m_editSelection;
 	QModelIndex m_editedIndex;
+	bool m_propagating = false;
 	DeviceModelDelegate *m_delegate;
 };
