@@ -18,6 +18,11 @@ QString cacheFilePath();
 NodePath fromSettingsPath(QString);
 QString toSettingsPath(NodePath);
 
+// Conversion of setting values to/from a human-readable form. Reading also
+// accepts the legacy binary QVariant form
+QVariant toSettingsValue(const QVariant &);
+QVariant fromSettingsValue(const QVariant &);
+
 void traverseModel(
     const ModelTraverseCallback &, QAbstractItemModel *, const QModelIndex &parent = QModelIndex());
 void writeAssignableDefaults(DeviceModel &model);

@@ -153,7 +153,10 @@ void Settings::writeSettings(SettingsData data) {
 	settings.setValue("autoApplyProfile", data.autoApplyProfile);
 	settings.setValue("usingProfile", usingProfile);
 	// We need to save this in case nothing is changed in current run
-	settings.setValue("profiles", QVariant::fromValue(data.profiles));
+	QStringList profileList;
+	for (auto &p : data.profiles)
+		profileList.append(p);
+	settings.setValue("profiles", profileList);
 	settings.setValue("useTrayIcon", QVariant::fromValue(data.useTrayIcon));
 
 	if (usingProfile)
@@ -179,9 +182,13 @@ QVector<AssignableSetting> Settings::readAssignableSettings(QString profile) {
 
 	auto keys = s.allKeys();
 	for (auto &key : keys) {
+		auto value = Utils::fromSettingsValue(s.value(key));
+		// Malformed (already warned about)
+		if (!value.isValid())
+			continue;
 		AssignableSetting setting{
 		    .assignablePath = Utils::fromSettingsPath(key),
-		    .value = s.value(key),
+		    .value = value,
 		};
 		retval.append(setting);
 	}
@@ -207,7 +214,14 @@ SettingsData Settings::readSettings() {
 	} else
 		profile = std::nullopt;
 
-	auto profiles = qvariant_cast<QVector<QString>>(s.value("profiles"));
+	// Older versions saved this as a binary QVector<QString>
+	QVector<QString> profiles;
+	auto profilesV = s.value("profiles");
+	if (profilesV.userType() == qMetaTypeId<QVector<QString>>())
+		profiles = qvariant_cast<QVector<QString>>(profilesV);
+	else
+		for (auto &p : profilesV.toStringList())
+			profiles.append(p);
 
 	return SettingsData{
 	    .autoApplyProfile = s.value("autoApplyProfile").toBool(),

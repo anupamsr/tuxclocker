@@ -28,6 +28,27 @@ NodePath fromSettingsPath(QString path) { return path.replace('-', '/'); }
 
 QString toSettingsPath(NodePath path) { return path.replace('/', '-'); }
 
+QVariant toSettingsValue(const QVariant &v) {
+	if (v.userType() == qMetaTypeId<DynamicReadableConnectionData>())
+		return v.value<DynamicReadableConnectionData>().toJson();
+	return v;
+}
+
+QVariant fromSettingsValue(const QVariant &v) {
+	// Legacy binary format is deserialized by QSettings itself
+	if (v.userType() == QMetaType::QString) {
+		auto str = v.toString();
+		if (str.startsWith('{')) {
+			auto data = DynamicReadableConnectionData::fromJson(str);
+			if (data.has_value())
+				return QVariant::fromValue(*data);
+			qWarning("Ignoring malformed curve in settings: %s", qPrintable(str));
+			return QVariant{};
+		}
+	}
+	return v;
+}
+
 void traverseModel(
     const ModelTraverseCallback &cb, QAbstractItemModel *model, const QModelIndex &parent) {
 	// Run callback on the index itself
@@ -137,7 +158,7 @@ void writeAssignableSetting(SettingsData data, AssignableSetting setting) {
 	auto profile = data.currentProfile.value();
 	settings.beginGroup("profiles");
 	settings.beginGroup(profile);
-	settings.setValue(toSettingsPath(setting.assignablePath), setting.value);
+	settings.setValue(toSettingsPath(setting.assignablePath), toSettingsValue(setting.value));
 }
 
 QString cacheFilePath() {

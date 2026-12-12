@@ -4,6 +4,7 @@
 #include <QDataStream>
 #include <QMetaType>
 #include <QPointF>
+#include <optional>
 #include <QString>
 #include <QVector>
 
@@ -13,6 +14,10 @@ struct DynamicReadableConnectionData {
 	// DBus path
 	QString dynamicReadablePath;
 	TuxClocker::Device::RangeInfo rangeInfo;
+
+	// Human-readable (JSON) representation for config files
+	QString toJson() const;
+	static std::optional<DynamicReadableConnectionData> fromJson(const QString &);
 
 	friend bool operator==(
 	    const DynamicReadableConnectionData &, const DynamicReadableConnectionData &);

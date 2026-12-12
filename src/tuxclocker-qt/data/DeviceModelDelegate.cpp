@@ -255,7 +255,8 @@ QVector<AssignableDefaultData> DeviceModelDelegate::subtreeAssignableDefaults(
 				if (proxy->dbusPath() == Utils::fromSettingsPath(path)) {
 					retval.append(AssignableDefaultData{
 					    .index = ifaceIndex,
-					    .defaultValue = settings.value(path),
+					    .defaultValue =
+						Utils::fromSettingsValue(settings.value(path)),
 					});
 				}
 			}
