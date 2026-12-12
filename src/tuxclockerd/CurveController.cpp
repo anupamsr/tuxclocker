@@ -16,7 +16,8 @@ static std::optional<double> toDouble(const ReadResult &result) {
 		return *i;
 	if (auto u = std::get_if<uint>(value))
 		return *u;
-	if (auto d = std::get_if<double>(value))
+	// NaN/inf can't be placed on the curve, count them as read errors
+	if (auto d = std::get_if<double>(value); d && std::isfinite(*d))
 		return *d;
 	return std::nullopt;
 }
@@ -130,10 +131,14 @@ void CurveController::fail(const QString &path, Entry &entry, const QString &mes
 		    [](auto &l, auto &r) { return l.y < r.y; })->y;
 		if (std::holds_alternative<RangeInfo>(assignable.assignableInfo())) {
 			auto info = std::get<RangeInfo>(assignable.assignableInfo());
-			if (std::holds_alternative<Range<int>>(info))
-				assignable.assign(static_cast<int>(std::lround(maxY)));
-			else
-				assignable.assign(maxY);
+			// Hand-edited curves can go past the range, which the hardware would refuse
+			if (auto r = std::get_if<Range<int>>(&info))
+				assignable.assign(
+				    std::clamp(static_cast<int>(std::lround(maxY)), r->min, r->max));
+			else {
+				auto &dr = std::get<Range<double>>(info);
+				assignable.assign(std::clamp(maxY, dr.min, dr.max));
+			}
 		}
 	}
 	updateTimer();
@@ -158,9 +163,11 @@ void CurveController::tickEntry(const QString &path, Entry &entry) {
 	double target = entry.curve.evaluate(*reading);
 
 	// Raise immediately, lower only after the input has dropped far enough below the
-	// reading that raised it. Avoids flapping around a point
+	// reading that raised it. Avoids flapping around a point. Only a falling input is
+	// held back: on a decreasing curve a rising input lowers the output right away
 	if (entry.lastTarget.has_value() && target < *entry.lastTarget) {
-		if (*reading > entry.referenceInput - entry.spec.hysteresis)
+		if (*reading < entry.referenceInput &&
+		    *reading > entry.referenceInput - entry.spec.hysteresis)
 			return;
 	}
 	if (!entry.lastTarget.has_value() || target != *entry.lastTarget)

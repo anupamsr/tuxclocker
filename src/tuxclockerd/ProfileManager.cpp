@@ -57,10 +57,12 @@ std::optional<AssignmentError> ProfileManager::assign(const QString &path, Assig
 	auto it = m_nodes.find(path);
 	if (it == m_nodes.end())
 		return AssignmentError::InvalidArgument;
-	m_curves.release(path);
+	// Keep the curve running if the hardware refuses the value
 	auto err = it->second.assignable.assign(arg);
-	if (!err.has_value())
+	if (!err.has_value()) {
+		m_curves.release(path);
 		record(path, {it->second.name, path, toJson(arg), std::nullopt});
+	}
 	return err;
 }
 
@@ -77,17 +79,22 @@ std::optional<AssignmentError> ProfileManager::restoreDefault(const QString &pat
 		return AssignmentError::InvalidArgument;
 	auto &assignable = it->second.assignable;
 
-	m_curves.release(path);
-	if (assignable.hasReset())
-		return assignable.reset();
-
-	auto def = m_store.defaultFor(path);
-	if (!def.has_value())
-		return AssignmentError::InvalidArgument;
-	auto arg = fromJson(assignable, def->value);
-	if (!arg.has_value())
-		return AssignmentError::InvalidArgument;
-	return assignable.assign(*arg);
+	// Keep the curve running unless the hardware actually went back to its default
+	std::optional<AssignmentError> err;
+	if (assignable.hasReset()) {
+		err = assignable.reset();
+	} else {
+		auto def = m_store.defaultFor(path);
+		if (!def.has_value())
+			return AssignmentError::InvalidArgument;
+		auto arg = fromJson(assignable, def->value);
+		if (!arg.has_value())
+			return AssignmentError::InvalidArgument;
+		err = assignable.assign(*arg);
+	}
+	if (!err.has_value())
+		m_curves.release(path);
+	return err;
 }
 
 std::optional<AssignmentError> ProfileManager::resetToDefault(const QString &path) {
@@ -110,8 +117,10 @@ std::optional<AssignmentError> ProfileManager::applySetting(const ProfileStore::
 	auto arg = fromJson(it->second.assignable, s.value);
 	if (!arg.has_value())
 		return AssignmentError::InvalidArgument;
-	m_curves.release(s.node);
-	return it->second.assignable.assign(*arg);
+	auto err = it->second.assignable.assign(*arg);
+	if (!err.has_value())
+		m_curves.release(s.node);
+	return err;
 }
 
 std::optional<QString> ProfileManager::activate(const QString &name) {
@@ -201,12 +210,17 @@ std::optional<QString> ProfileManager::setApplyAtStartup(bool apply) {
 std::optional<QString> ProfileManager::importLegacy(const QJsonObject &obj) {
 	auto profiles = obj["profiles"].toObject();
 	for (auto name = profiles.begin(); name != profiles.end(); ++name) {
-		if (m_store.profile(name.key()).has_value() || !ProfileStore::validName(name.key())) {
+		auto existing = m_store.profile(name.key());
+		// Default always exists, but while it's still empty the old one can fill it
+		if ((existing.has_value() && !existing->empty()) ||
+		    !ProfileStore::validName(name.key())) {
 			qWarning() << "Not importing profile" << name.key();
 			continue;
 		}
-		if (auto err = m_store.create(name.key()))
-			return err;
+		if (!existing.has_value()) {
+			if (auto err = m_store.create(name.key()))
+				return err;
+		}
 		for (auto entry : name.value().toArray()) {
 			auto e = entry.toObject();
 			auto path = e["node"].toString();

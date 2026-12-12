@@ -66,7 +66,8 @@ std::optional<Curve> Curve::create(std::vector<CurvePoint> points, Interpolation
 }
 
 double Curve::evaluate(double x) const {
-	if (x <= m_points.front().x)
+	// Negated so NaN lands here too instead of indexing past the end below
+	if (!(x > m_points.front().x))
 		return m_points.front().y;
 	if (x >= m_points.back().x)
 		return m_points.back().y;

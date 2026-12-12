@@ -1,6 +1,6 @@
 #include <DBusTypes.hpp>
-#include <iostream>
 #include <libintl.h>
+#include <memory>
 #include <signal.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -31,7 +31,7 @@ namespace TCDBus = TuxClocker::DBus;
 
 // systemd stops the daemon with SIGTERM. Quitting through the event loop instead
 // of dying lets us hand fans back to the hardware first
-static int g_signalFds[2];
+static int g_signalFds[2] = {-1, -1};
 
 static void signalHandler(int) {
 	char c = 1;
@@ -65,13 +65,18 @@ int main(int argc, char **argv) {
 
 	if (!installSignalHandlers())
 		qWarning("Couldn't install signal handlers: fans won't be reset on shutdown");
-	QSocketNotifier signalNotifier{g_signalFds[1], QSocketNotifier::Read};
-	QObject::connect(&signalNotifier, &QSocketNotifier::activated, [&] {
-		char c;
-		ssize_t r = read(g_signalFds[1], &c, 1);
-		(void) r;
-		a.quit();
-	});
+	// Without the socket pair the fd would be stdin (/dev/null under systemd), which is
+	// always readable and would quit the daemon right away
+	std::unique_ptr<QSocketNotifier> signalNotifier;
+	if (g_signalFds[1] >= 0) {
+		signalNotifier = std::make_unique<QSocketNotifier>(g_signalFds[1], QSocketNotifier::Read);
+		QObject::connect(signalNotifier.get(), &QSocketNotifier::activated, [&] {
+			char c;
+			ssize_t r = read(g_signalFds[1], &c, 1);
+			(void) r;
+			a.quit();
+		});
+	}
 
 	auto connection = QDBusConnection::systemBus();
 	// Plugins are unloaded when this goes out of scope. Everything that holds a function from a

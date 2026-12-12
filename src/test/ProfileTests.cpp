@@ -133,7 +133,8 @@ int main(int argc, char **argv) {
 	m.applyAtStartup();
 	CHECK(a.value == 7);
 
-	// Legacy import: unknown devices and existing profiles are skipped, nothing is applied
+	// Legacy import: unknown devices and non-empty existing profiles are skipped, an empty
+	// Default is filled, nothing is applied
 	{
 		QTemporaryDir tmp3;
 		ProfileStore store3{tmp3.filePath("etc"), tmp3.filePath("var")};
@@ -156,7 +157,8 @@ int main(int argc, char **argv) {
 		CHECK(store3.profiles() == (QStringList{"Default", "Old"}));
 		CHECK(store3.profile("Old")->size() == 1);
 		CHECK(store3.profile("Old")->at("/c").name == "GPU / C");
-		CHECK(store3.profile("Default")->empty());
+		CHECK(store3.profile("Default")->size() == 1);
+		CHECK(store3.profile("Default")->at("/c").value.toInt() == 1);
 		// The old GUI's default wins over the value the daemon saw
 		CHECK(store3.defaultFor("/c")->value.toInt() == 7);
 		CHECK(store3.activeProfile() == "Old");

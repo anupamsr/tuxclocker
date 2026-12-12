@@ -31,7 +31,10 @@ QString errorText(const QString &name, const QString &message) {
 void call(QObject *ctx, const QString &method, const QVariantList &args,
     std::function<void(QString)> done) {
 	qDBusRegisterMetaType<TCD::Result<QString>>();
-	auto watcher = new QDBusPendingCallWatcher{iface().asyncCallWithArgumentList(method, args)};
+	auto profiles = iface();
+	// Outlast polkit's 120 s authentication prompt, see AssignableProxy
+	profiles.setTimeout(130 * 1000);
+	auto watcher = new QDBusPendingCallWatcher{profiles.asyncCallWithArgumentList(method, args)};
 
 	QPointer<QObject> guard{ctx};
 	QObject::connect(watcher, &QDBusPendingCallWatcher::finished, watcher,

@@ -20,9 +20,10 @@ static bool convert(const QVariant &v, QJsonObject &entry) {
 		entry["curve"] = spec->toJson();
 		return true;
 	}
+	// INI-backed QSettings reads plain numbers back as QString, so parse strings too
 	bool ok = false;
 	auto d = v.toDouble(&ok);
-	if (!ok || v.userType() == QMetaType::QString)
+	if (!ok)
 		return false;
 	entry["value"] = d;
 	return true;

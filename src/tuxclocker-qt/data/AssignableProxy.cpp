@@ -23,6 +23,9 @@ AssignableProxy::AssignableProxy(QString path, State state, QObject *parent)
 	qDBusRegisterMetaType<TCD::Result<int>>();
 	qDBusRegisterMetaType<TCD::Result<QString>>();
 	qDBusRegisterMetaType<TCD::Result<QDBusVariant>>();
+	// Changes wait for polkit, which gives the user 120 s to authenticate. With the
+	// default 25 s we'd report a failure for a change the daemon goes on to make
+	m_iface.setTimeout(130 * 1000);
 
 	QDBusConnection::systemBus().connect("org.tuxclocker", path, "org.tuxclocker.Assignable",
 	    "curveStateChanged", this, SLOT(onCurveState(QString, QString)));
