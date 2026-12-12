@@ -6,10 +6,14 @@ boost_dep = dependency('boost', modules : ['system'])
 	
 patterns_inc = include_directories('../include/deps/patterns/include/mpark')
 	
-moc_files = qt6.preprocess(moc_headers : ['Adaptors.hpp', 'CurveController.hpp'],
+# Admin-editable profiles, and state the daemon maintains itself
+config_dir_def = '-DTUXCLOCKER_CONFIG_DIR="/etc/tuxclocker"'
+state_dir_def = '-DTUXCLOCKER_STATE_DIR="/var/lib/tuxclocker"'
+
+moc_files = qt6.preprocess(moc_headers : ['Adaptors.hpp', 'CurveController.hpp', 'ProfileManager.hpp'],
 	dependencies : qt6_dep)
 
-sources = ['main.cpp', 'CurveController.cpp']
+sources = ['main.cpp', 'CurveController.cpp', 'ProfileStore.cpp', 'ProfileManager.cpp']
 	
 executable('tuxclockerd',
 	sources,
@@ -18,7 +22,7 @@ executable('tuxclockerd',
 	include_directories : [incdir, patterns_inc, common_inc],
 	dependencies : [qt6_dep, boost_dep],
 	link_with : [libtuxclocker, libcommon],
-        cpp_args : [locale_path_def,  version_string_def],
+        cpp_args : [locale_path_def, version_string_def, config_dir_def, state_dir_def],
 	install : true)
 	
 # DBus data directories

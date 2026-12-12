@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CurveController.hpp"
+#include "ProfileManager.hpp"
 #include <DBusTypes.hpp>
 #include <Device.hpp>
 #include <Tree.hpp>
@@ -78,8 +79,9 @@ Q_DECLARE_METATYPE(TCDBus::Result<uint>)
 class AssignableAdaptor : public QDBusAbstractAdaptor {
 public:
 	explicit AssignableAdaptor(
-	    QObject *obj, Assignable a, const QString &path, CurveController &curves)
-	    : QDBusAbstractAdaptor(obj), m_assignable(a), m_path(path), m_curves(curves) {
+	    QObject *obj, Assignable a, const QString &path, ProfileManager &profiles)
+	    : QDBusAbstractAdaptor(obj), m_assignable(a), m_path(path), m_profiles(profiles),
+	      m_curves(profiles.curves()) {
 		qDBusRegisterMetaType<TCDBus::Range>();
 		qDBusRegisterMetaType<TCDBus::Enumeration>();
 		qDBusRegisterMetaType<QVector<TCDBus::Enumeration>>();
@@ -164,19 +166,20 @@ public Q_SLOTS:
 		auto spec = TuxClocker::CurveSpec::fromJson(json);
 		if (!spec.has_value())
 			return {true, static_cast<int>(AssignmentError::InvalidArgument)};
-		auto err = m_curves.setCurve(m_path, *spec);
+		auto err = m_profiles.setCurve(m_path, *spec);
 		if (err.has_value())
 			return {true, static_cast<int>(*err)};
 		return {false, 0};
 	}
-	// Stops the curve and returns to automatic control where possible
-	TCDBus::Result<int> clearCurve() {
-		m_curves.clearCurve(m_path);
+	// Stops the curve, returns to the factory value (or automatic control) and
+	// removes the setting from the active profile
+	TCDBus::Result<int> resetToDefault() {
+		auto err = m_profiles.resetToDefault(m_path);
+		if (err.has_value())
+			return {true, static_cast<int>(*err)};
 		return {false, 0};
 	}
 	TCDBus::Result<int> assign(QDBusVariant arg_) {
-		// A manual value replaces the curve
-		m_curves.release(m_path);
 		auto v = arg_.variant();
 
 		std::optional<AssignmentError> retval;
@@ -186,12 +189,12 @@ public Q_SLOTS:
 			[&](auto ri) {
 				match(ri)(
 				    pattern(as<Range<double>>(_)) =
-					[&] { retval = m_assignable.assign(v.value<double>()); },
+					[&] { retval = m_profiles.assign(m_path, v.value<double>()); },
 				    pattern(as<Range<int>>(_)) =
-					[&] { retval = m_assignable.assign(v.value<int>()); });
+					[&] { retval = m_profiles.assign(m_path, v.value<int>()); });
 			},
 		    pattern(as<EnumerationVec>(_)) =
-			[&] { retval = m_assignable.assign(v.value<uint>()); });
+			[&] { retval = m_profiles.assign(m_path, v.value<uint>()); });
 
 		TCDBus::Result<int> res{.error = false, 0};
 		// Check if optional contains error
@@ -214,6 +217,7 @@ private:
 
 	Assignable m_assignable;
 	QString m_path;
+	ProfileManager &m_profiles;
 	CurveController &m_curves;
 	QDBusVariant m_dbusAssignableInfo;
 };
@@ -292,4 +296,54 @@ private:
 	StaticReadable m_readable;
 	TCDBus::Result<QString> m_unit;
 	QDBusVariant m_value;
+};
+
+// Profiles live in the daemon; this is the whole interface the GUI needs for them
+class ProfilesAdaptor : public QDBusAbstractAdaptor {
+public:
+	explicit ProfilesAdaptor(QObject *obj, ProfileManager &profiles)
+	    : QDBusAbstractAdaptor(obj), m_profiles(profiles) {
+		qDBusRegisterMetaType<TCDBus::Result<QString>>();
+		connect(&m_profiles, &ProfileManager::profilesChanged, this,
+		    [this] { emit profilesChanged(); });
+		connect(&m_profiles, &ProfileManager::activeChanged, this,
+		    [this](const QString &name) { emit activeChanged(name); });
+	}
+	QString activeProfile_() { return m_profiles.store().activeProfile(); }
+	bool applyAtStartup_() { return m_profiles.store().applyAtStartup(); }
+	void setApplyAtStartup_(bool apply) { m_profiles.setApplyAtStartup(apply); }
+public Q_SLOTS:
+	QStringList list() { return m_profiles.store().profiles(); }
+	// The profile as JSON
+	TCDBus::Result<QString> get(QString name) {
+		auto json = m_profiles.store().profileJson(name);
+		if (json.isEmpty())
+			return {true, QString{"No such profile"}};
+		return {false, QString::fromUtf8(json)};
+	}
+	// The following return an error message on failure, otherwise an empty string
+	TCDBus::Result<QString> create(QString name, QString copyFrom) {
+		return result(m_profiles.create(name, copyFrom));
+	}
+	TCDBus::Result<QString> rename(QString from, QString to) {
+		return result(m_profiles.rename(from, to));
+	}
+	TCDBus::Result<QString> remove(QString name) { return result(m_profiles.remove(name)); }
+	// Makes the profile the active one and applies it
+	TCDBus::Result<QString> activate(QString name) { return result(m_profiles.activate(name)); }
+Q_SIGNALS:
+	void profilesChanged();
+	void activeChanged(QString name);
+private:
+	Q_OBJECT
+	Q_CLASSINFO("D-Bus Interface", "org.tuxclocker.Profiles")
+	Q_PROPERTY(QString activeProfile READ activeProfile_)
+	Q_PROPERTY(bool applyAtStartup READ applyAtStartup_ WRITE setApplyAtStartup_)
+
+	static TCDBus::Result<QString> result(const std::optional<QString> &err) {
+		return err.has_value() ? TCDBus::Result<QString>{true, *err}
+				       : TCDBus::Result<QString>{false, QString{}};
+	}
+
+	ProfileManager &m_profiles;
 };

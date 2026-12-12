@@ -1,9 +1,16 @@
 [Unit]
 Description=TuxClocker D-Bus daemon
+After=nvidia-persistenced.service systemd-modules-load.service
 
-# Started on demand through D-Bus activation (see org.tuxclocker.service),
-# so there's no [Install] section
 [Service]
 Type=dbus
 BusName=org.tuxclocker
 ExecStart=@tuxclocker_daemon_path@
+# /var/lib/tuxclocker holds state and factory values, /etc/tuxclocker the profiles
+StateDirectory=tuxclocker
+ConfigurationDirectory=tuxclocker
+
+# Also started at boot, so profiles apply before anyone logs in. D-Bus activation
+# (see org.tuxclocker.service) still works if this isn't enabled
+[Install]
+WantedBy=multi-user.target

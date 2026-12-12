@@ -17,6 +17,8 @@
 
 #include "AdaptorFactory.hpp"
 #include "CurveController.hpp"
+#include "ProfileManager.hpp"
+#include "ProfileStore.hpp"
 
 using namespace TuxClocker;
 using namespace TuxClocker::Device;
@@ -72,23 +74,29 @@ int main(int argc, char **argv) {
 	auto connection = QDBusConnection::systemBus();
 	// Declared before the adaptors that refer to it
 	CurveController curves;
+	ProfileStore store{TUXCLOCKER_CONFIG_DIR, TUXCLOCKER_STATE_DIR};
+	ProfileManager profiles{store, curves};
 	auto plugins = DevicePlugin::loadPlugins();
 	QVector<QDBusAbstractAdaptor *> adaptors;
 	QObject root;
 	TreeNode<TCDBus::DeviceNode> dbusRootNode;
 
-	std::function<void(TreeNode<DeviceNode>, QString, TreeNode<TCDBus::DeviceNode> *)> traverse;
-	traverse = [&traverse, &connection, &adaptors, &root, &curves](TreeNode<DeviceNode> node,
-		       QString parentPath, TreeNode<TCDBus::DeviceNode> *dbusNode) {
+	std::function<void(TreeNode<DeviceNode>, QString, QString, TreeNode<TCDBus::DeviceNode> *)>
+	    traverse;
+	traverse = [&traverse, &connection, &adaptors, &root, &profiles](TreeNode<DeviceNode> node,
+		       QString parentPath, QString parentName, TreeNode<TCDBus::DeviceNode> *dbusNode) {
 		auto obj = new QObject(&root); // Is destroyed when root goes out of scope
 		auto objName = QString::fromStdString(node.value().hash).replace(" ", "");
 		auto thisPath = parentPath + objName;
+		auto thisName = parentName.isEmpty() ? QString::fromStdString(node.value().name)
+						     : parentName + " / " +
+							   QString::fromStdString(node.value().name);
 		QString ifaceName;
 		adaptors.append(new NodeAdaptor(obj, node.value()));
 		if_let(pattern(some(arg)) = node.value().interface) = [&](auto iface) {
 			if_let(pattern(some(arg)) =
 				   AdaptorFactory::adaptor(
-					   obj, iface, thisPath, curves)) = [&](auto adaptor) {
+					   obj, iface, thisPath, thisName, profiles)) = [&](auto adaptor) {
 				adaptors.append(adaptor);
 				// TODO: don't hardcode interface name
 				// Maybe create an intermediate class that contains the interface
@@ -112,7 +120,7 @@ int main(int argc, char **argv) {
 		dbusNode->appendChild(thisDBusNode);
 		qDebug() << thisPath;
 		for (const auto &child : node.children())
-			traverse(child, thisPath + "/", &dbusNode->childrenPtr()->back());
+			traverse(child, thisPath + "/", thisName, &dbusNode->childrenPtr()->back());
 	};
 
 	TreeNode<DeviceNode> lvl1nodes;
@@ -121,7 +129,7 @@ int main(int argc, char **argv) {
 			//  Root node should always be empty
 			for (const auto &node : plugin->deviceRootNode().children()) {
 				lvl1nodes.appendChild(node);
-				traverse(node, "/", &dbusRootNode);
+				traverse(node, "/", QString{}, &dbusRootNode);
 
 				TreeNode<DeviceNode>::preorder(node,
 				    [](auto val) { qDebug() << QString::fromStdString(val.name); });
@@ -130,12 +138,15 @@ int main(int argc, char **argv) {
 	}
 	auto ma = new MainAdaptor(&root, dbusRootNode);
 	Q_UNUSED(ma);
+	new ProfilesAdaptor(&root, profiles);
 	connection.registerObject("/", &root);
 
 	if (!connection.registerService("org.tuxclocker")) {
 		qDebug() << "unable to register:" << connection.lastError().message();
 		qDebug() << "errcode" << connection.lastError().type();
 	}
+
+	profiles.applyAtStartup();
 
 	auto ret = a.exec();
 	// Give fans controlled by curves back to the hardware
