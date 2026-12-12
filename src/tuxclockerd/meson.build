@@ -62,3 +62,7 @@ configure_file(input : 'tuxclockerd.service.in',
 # polkit action that gates changing hardware settings
 install_data('org.tuxclocker.policy',
 	install_dir : join_paths(get_option('prefix'), get_option('datadir'), 'polkit-1', 'actions'))
+
+# administrators (sudo/wheel) may change settings without a prompt
+install_data('50-org.tuxclocker.rules',
+	install_dir : join_paths(get_option('prefix'), get_option('datadir'), 'polkit-1', 'rules.d'))

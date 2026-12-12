@@ -1,0 +1,8 @@
+// Desktop apps and terminals run outside a logind session (Plasma and tmux
+// start them as scopes under user@UID.service), so polkit never sees an
+// "active" caller. Let administrators change settings without a prompt.
+polkit.addRule(function(action, subject) {
+	if (action.id == "org.tuxclocker.modify" &&
+	    (subject.isInGroup("sudo") || subject.isInGroup("wheel")))
+		return polkit.Result.YES;
+});
