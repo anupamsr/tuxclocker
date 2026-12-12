@@ -1,6 +1,7 @@
-tuxclocker (1.5.1+qt6) unstable; urgency=medium
+tuxclocker (1.6.0) unstable; urgency=medium
 
-  * Build against Qt6.
+  * Port to Qt6.
+  * Human-readable settings, curve editor fixes, systemd unit.
 
  -- Anupam Srivastava <anupamsr1983@gmail.com>  Sat, 12 Dec 2026 00:00:00 +0000
 
