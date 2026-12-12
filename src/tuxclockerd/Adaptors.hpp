@@ -5,9 +5,13 @@
 #include <DBusTypes.hpp>
 #include <Device.hpp>
 #include <Tree.hpp>
+#include <functional>
 
 #include <patterns.hpp>
 #include <QDBusAbstractAdaptor>
+#include <QDBusConnection>
+#include <QDBusContext>
+#include <QDBusMessage>
 #include <QDBusArgument>
 #include <QDBusVariant>
 #include <QDBusMetaType>
@@ -21,6 +25,28 @@ namespace TCDBus = TuxClocker::DBus;
 
 Q_DECLARE_METATYPE(TCDBus::Result<QDBusVariant>)
 Q_DECLARE_METATYPE(TCDBus::Result<QString>)
+
+
+/* Slots that change something run their action only after polkit has agreed. The
+ * reply is sent later, so the value the slot returns is ignored. */
+class AuthorizedContext : protected QDBusContext {
+protected:
+	template <typename R>
+	R authorized(ProfileManager &profiles, std::function<R()> action, R placeholder) {
+		auto auth = profiles.authorizer();
+		if (!auth)
+			return action();
+		setDelayedReply(true);
+		auto msg = message();
+		auto conn = connection();
+		auth->check(msg.service(), [=](bool ok) {
+			conn.send(ok ? msg.createReply(QVariant::fromValue(action()))
+				     : msg.createErrorReply("org.tuxclocker.Error.NotAuthorized",
+					   "Not authorized to change settings"));
+		});
+		return placeholder;
+	}
+};
 
 /* On success, returns the value, on error 'error' field is set and the error
    code is stored in 'value' */
@@ -76,7 +102,7 @@ Q_DECLARE_METATYPE(TCDBus::Result<int>)
 Q_DECLARE_METATYPE(TCDBus::Result<double>)
 Q_DECLARE_METATYPE(TCDBus::Result<uint>)
 
-class AssignableAdaptor : public QDBusAbstractAdaptor {
+class AssignableAdaptor : public QDBusAbstractAdaptor, AuthorizedContext {
 public:
 	explicit AssignableAdaptor(
 	    QObject *obj, Assignable a, const QString &path, ProfileManager &profiles)
@@ -166,22 +192,33 @@ public Q_SLOTS:
 		auto spec = TuxClocker::CurveSpec::fromJson(json);
 		if (!spec.has_value())
 			return {true, static_cast<int>(AssignmentError::InvalidArgument)};
-		auto err = m_profiles.setCurve(m_path, *spec);
-		if (err.has_value())
-			return {true, static_cast<int>(*err)};
-		return {false, 0};
+		return authorized<TCDBus::Result<int>>(m_profiles,
+		    [this, spec = *spec]() -> TCDBus::Result<int> {
+			    auto err = m_profiles.setCurve(m_path, spec);
+			    if (err.has_value())
+				    return {true, static_cast<int>(*err)};
+			    return {false, 0};
+		    },
+		    {false, 0});
 	}
 	// Stops the curve, returns to the factory value (or automatic control) and
 	// removes the setting from the active profile
 	TCDBus::Result<int> resetToDefault() {
-		auto err = m_profiles.resetToDefault(m_path);
-		if (err.has_value())
-			return {true, static_cast<int>(*err)};
-		return {false, 0};
+		return authorized<TCDBus::Result<int>>(m_profiles,
+		    [this]() -> TCDBus::Result<int> {
+			    auto err = m_profiles.resetToDefault(m_path);
+			    if (err.has_value())
+				    return {true, static_cast<int>(*err)};
+			    return {false, 0};
+		    },
+		    {false, 0});
 	}
 	TCDBus::Result<int> assign(QDBusVariant arg_) {
-		auto v = arg_.variant();
-
+		return authorized<TCDBus::Result<int>>(
+		    m_profiles, [this, v = arg_.variant()] { return doAssign(v); }, {false, 0});
+	}
+private:
+	TCDBus::Result<int> doAssign(const QVariant &v) {
 		std::optional<AssignmentError> retval;
 
 		match(m_assignable.assignableInfo())(
@@ -299,7 +336,7 @@ private:
 };
 
 // Profiles live in the daemon; this is the whole interface the GUI needs for them
-class ProfilesAdaptor : public QDBusAbstractAdaptor {
+class ProfilesAdaptor : public QDBusAbstractAdaptor, AuthorizedContext {
 public:
 	explicit ProfilesAdaptor(QObject *obj, ProfileManager &profiles)
 	    : QDBusAbstractAdaptor(obj), m_profiles(profiles) {
@@ -311,7 +348,6 @@ public:
 	}
 	QString activeProfile_() { return m_profiles.store().activeProfile(); }
 	bool applyAtStartup_() { return m_profiles.store().applyAtStartup(); }
-	void setApplyAtStartup_(bool apply) { m_profiles.setApplyAtStartup(apply); }
 public Q_SLOTS:
 	QStringList list() { return m_profiles.store().profiles(); }
 	// The profile as JSON
@@ -323,14 +359,21 @@ public Q_SLOTS:
 	}
 	// The following return an error message on failure, otherwise an empty string
 	TCDBus::Result<QString> create(QString name, QString copyFrom) {
-		return result(m_profiles.create(name, copyFrom));
+		return change([=] { return m_profiles.create(name, copyFrom); });
 	}
 	TCDBus::Result<QString> rename(QString from, QString to) {
-		return result(m_profiles.rename(from, to));
+		return change([=] { return m_profiles.rename(from, to); });
 	}
-	TCDBus::Result<QString> remove(QString name) { return result(m_profiles.remove(name)); }
+	TCDBus::Result<QString> remove(QString name) {
+		return change([=] { return m_profiles.remove(name); });
+	}
 	// Makes the profile the active one and applies it
-	TCDBus::Result<QString> activate(QString name) { return result(m_profiles.activate(name)); }
+	TCDBus::Result<QString> activate(QString name) {
+		return change([=] { return m_profiles.activate(name); });
+	}
+	TCDBus::Result<QString> setApplyAtStartup(bool apply) {
+		return change([=] { return m_profiles.setApplyAtStartup(apply); });
+	}
 Q_SIGNALS:
 	void profilesChanged();
 	void activeChanged(QString name);
@@ -338,8 +381,12 @@ private:
 	Q_OBJECT
 	Q_CLASSINFO("D-Bus Interface", "org.tuxclocker.Profiles")
 	Q_PROPERTY(QString activeProfile READ activeProfile_)
-	Q_PROPERTY(bool applyAtStartup READ applyAtStartup_ WRITE setApplyAtStartup_)
+	Q_PROPERTY(bool applyAtStartup READ applyAtStartup_)
 
+	TCDBus::Result<QString> change(std::function<std::optional<QString>()> action) {
+		return authorized<TCDBus::Result<QString>>(
+		    m_profiles, [action] { return result(action()); }, {false, QString{}});
+	}
 	static TCDBus::Result<QString> result(const std::optional<QString> &err) {
 		return err.has_value() ? TCDBus::Result<QString>{true, *err}
 				       : TCDBus::Result<QString>{false, QString{}};

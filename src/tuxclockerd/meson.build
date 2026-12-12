@@ -10,10 +10,10 @@ patterns_inc = include_directories('../include/deps/patterns/include/mpark')
 config_dir_def = '-DTUXCLOCKER_CONFIG_DIR="/etc/tuxclocker"'
 state_dir_def = '-DTUXCLOCKER_STATE_DIR="/var/lib/tuxclocker"'
 
-moc_files = qt6.preprocess(moc_headers : ['Adaptors.hpp', 'CurveController.hpp', 'ProfileManager.hpp'],
+moc_files = qt6.preprocess(moc_headers : ['Adaptors.hpp', 'CurveController.hpp', 'ProfileManager.hpp', 'Authorizer.hpp'],
 	dependencies : qt6_dep)
 
-sources = ['main.cpp', 'CurveController.cpp', 'ProfileStore.cpp', 'ProfileManager.cpp']
+sources = ['main.cpp', 'CurveController.cpp', 'ProfileStore.cpp', 'ProfileManager.cpp', 'Authorizer.cpp']
 	
 executable('tuxclockerd',
 	sources,
@@ -58,3 +58,7 @@ configure_file(input : 'tuxclockerd.service.in',
 	output : 'tuxclockerd.service',
 	configuration : dbus_conf_data,
 	install_dir : systemd_unit_dir)
+
+# polkit action that gates changing hardware settings
+install_data('org.tuxclocker.policy',
+	install_dir : join_paths(get_option('prefix'), get_option('datadir'), 'polkit-1', 'actions'))

@@ -16,6 +16,7 @@
 #include <Tree.hpp>
 
 #include "AdaptorFactory.hpp"
+#include "Authorizer.hpp"
 #include "CurveController.hpp"
 #include "ProfileManager.hpp"
 #include "ProfileStore.hpp"
@@ -76,6 +77,8 @@ int main(int argc, char **argv) {
 	CurveController curves;
 	ProfileStore store{TUXCLOCKER_CONFIG_DIR, TUXCLOCKER_STATE_DIR};
 	ProfileManager profiles{store, curves};
+	Authorizer authorizer;
+	profiles.setAuthorizer(&authorizer);
 	auto plugins = DevicePlugin::loadPlugins();
 	QVector<QDBusAbstractAdaptor *> adaptors;
 	QObject root;

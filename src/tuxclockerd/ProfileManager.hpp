@@ -3,6 +3,7 @@
 // Ties the profile store to the hardware: records what gets changed into the active
 // profile, remembers factory values, and applies profiles.
 
+#include "Authorizer.hpp"
 #include "CurveController.hpp"
 #include "ProfileStore.hpp"
 
@@ -19,6 +20,9 @@ public:
 
 	CurveController &curves() { return m_curves; }
 	ProfileStore &store() { return m_store; }
+	// Optional, without one every caller is allowed
+	Authorizer *authorizer() { return m_authorizer; }
+	void setAuthorizer(Authorizer *a) { m_authorizer = a; }
 
 	// name is the readable path of the node, only used to make profiles legible
 	void registerAssignable(
@@ -54,6 +58,7 @@ private:
 
 	ProfileStore &m_store;
 	CurveController &m_curves;
+	Authorizer *m_authorizer = nullptr;
 	std::map<QString, Node> m_nodes;
 
 	std::optional<TuxClocker::Device::AssignmentError> applySetting(
