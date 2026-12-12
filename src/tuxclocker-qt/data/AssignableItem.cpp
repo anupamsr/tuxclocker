@@ -1,10 +1,12 @@
 #include "AssignableItem.hpp"
 
 #include <algorithm>
-#include <DynamicReadableConnection.hpp>
+#include <CurveSpec.hpp>
 #include <libintl.h>
 
 #define _(String) gettext(String)
+
+using namespace TuxClocker::Device;
 
 Q_DECLARE_METATYPE(AssignableItemData)
 
@@ -34,6 +36,16 @@ QString AssignableItem::appendUnit(QString text) {
 	return text;
 }
 
+QString AssignableItem::currentText() {
+	return m_controlText.has_value() ? *m_controlText : appendUnit(m_currentValueText);
+}
+
+void AssignableItem::setControlText(std::optional<QString> text) {
+	m_controlText = text;
+	// Redraw with whatever is pending
+	setCurrentValueText(m_currentValueText);
+}
+
 void AssignableItem::setCurrentValueText(QString text) {
 	m_currentValueText = text;
 
@@ -44,36 +56,36 @@ void AssignableItem::setCurrentValueText(QString text) {
 	} else if (m_currentTargetData.valueText.has_value()) {
 		targetText = appendUnit(m_currentTargetData.valueText.value());
 	} else {
-		setText(appendUnit(text));
+		setText(currentText());
 		return;
 	}
-	setText(QString{"%1 -> %2"}.arg(appendUnit(text), targetText));
+	setText(QString{"%1 -> %2"}.arg(currentText(), targetText));
 }
 
 void AssignableItem::applyTargetText() {
 	if (m_currentTargetData.valueText.has_value()) {
-		auto newCurrent = m_currentTargetData.valueText.value();
-		setText(appendUnit(newCurrent));
-		m_currentValueText = newCurrent;
+		m_currentValueText = m_currentTargetData.valueText.value();
+		// A plain value replaces whatever controlled it
+		m_controlText = std::nullopt;
 	}
 
 	m_currentTargetData.valueText = std::nullopt;
 	m_currentTargetData.parametrizationText = std::nullopt;
+	setText(currentText());
 }
 
 void AssignableItem::clearTargetText() {
-	updateText(m_currentValueText);
 	m_currentTargetData.valueText = std::nullopt;
 	m_currentTargetData.parametrizationText = std::nullopt;
+	setText(currentText());
 }
 
 void AssignableItem::updateText(QString &text) { setText(appendUnit(text)); }
 
 void AssignableItem::updateText(AssignableItemData data) {
 	QString targetText;
-	if (data.value().canConvert<DynamicReadableConnectionData>()) {
-		// Include possible unit
-		auto target = _("(Parametrized)");
+	if (data.value().canConvert<TuxClocker::CurveSpec>()) {
+		auto target = _("(Curve)");
 		m_currentTargetData.parametrizationText = target;
 		targetText = target;
 		goto ret;
@@ -103,5 +115,5 @@ void AssignableItem::updateText(AssignableItemData data) {
 		}
 	}
 ret:
-	setText(QString{"%1 -> %2"}.arg(appendUnit(m_currentValueText), targetText));
+	setText(QString{"%1 -> %2"}.arg(currentText(), targetText));
 }

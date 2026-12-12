@@ -1,38 +1,34 @@
 #include "MainWindow.hpp"
 
-#include <DBusTypes.hpp>
 #include <DeviceBrowser.hpp>
 #include <DeviceModel.hpp>
 #include <DeviceModelDelegate.hpp>
 #include <libintl.h>
 #include <QDBusConnection>
+#include <Migration.hpp>
 #include <QDBusInterface>
-#include <QDBusMetaType>
-#include <QDBusReply>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QPushButton>
+#include <QStatusBar>
+#include <QVBoxLayout>
 #include <QDebug>
 #include <QMessageBox>
 #include <QSettings>
 #include <QTimer>
 #include <QStackedWidget>
-#include <QStandardItemModel>
 #include <QStandardPaths>
 #include <QString>
 #include <QSystemTrayIcon>
-#include <QTreeView>
-#include <QVector>
 #include <DeviceModelDelegate.hpp>
 #include <Globals.hpp>
 #include <Tree.hpp>
 #include <Utils.hpp>
 
 #define _(String) gettext(String)
-
-namespace TCDBus = TuxClocker::DBus;
-
-using namespace TuxClocker;
-
-Q_DECLARE_METATYPE(TCDBus::DeviceNode)
-Q_DECLARE_METATYPE(TCDBus::FlatTreeNode<TCDBus::DeviceNode>)
 
 DeviceModel *Globals::g_deviceModel;
 MainWindow *Globals::g_mainWindow;
@@ -41,66 +37,37 @@ QWidget *Globals::g_deviceBrowser;
 SettingsData Globals::g_settingsData;
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
-	qDBusRegisterMetaType<TCDBus::DeviceNode>();
-	qDBusRegisterMetaType<TCDBus::FlatTreeNode<TCDBus::DeviceNode>>();
-	qDBusRegisterMetaType<QVector<TCDBus::FlatTreeNode<TCDBus::DeviceNode>>>();
-
 	restoreGeometryFromCache(this);
 
 	setWindowIcon(QIcon{":/tuxclocker-logo.svg"});
 	setWindowTitle("TuxClocker");
 
-	auto conn = QDBusConnection::systemBus();
-	QDBusInterface tuxclockerd("org.tuxclocker", "/", "org.tuxclocker", conn);
+	m_stack = new QStackedWidget(this);
+	setCentralWidget(m_stack);
 
-	if (tuxclockerd.lastError().isValid()) {
-		QMessageBox{QMessageBox::Critical, "TuxClocker",
-		    QString{_("Couldn't connect to TuxClocker daemon: %1")}.arg(
-			tuxclockerd.lastError().message())}
-		    .exec();
-	}
+	// Shown while waiting for the daemon, or if it can't be reached
+	m_statusPage = new QWidget;
+	auto statusLayout = new QVBoxLayout{m_statusPage};
+	m_statusLabel = new QLabel;
+	m_statusLabel->setWordWrap(true);
+	m_statusLabel->setAlignment(Qt::AlignCenter);
+	m_retryButton = new QPushButton{_("Retry")};
+	statusLayout->addStretch();
+	statusLayout->addWidget(m_statusLabel);
+	statusLayout->addWidget(m_retryButton, 0, Qt::AlignHCenter);
+	statusLayout->addStretch();
+	m_stack->addWidget(m_statusPage);
+	connect(m_retryButton, &QPushButton::clicked, this, &MainWindow::reload);
 
-	QDBusReply<QVector<TCDBus::FlatTreeNode<TCDBus::DeviceNode>>> reply =
-	    tuxclockerd.call("flatDeviceTree");
-
-	// Convert to non-dbus flat tree
-	FlatTree<TCDBus::DeviceNode> flatTree;
-	if (reply.isValid()) {
-		auto dbusFlatTree = reply.value();
-		for (auto &f_node : dbusFlatTree) {
-			// qDebug() << f_node.value.interface << f_node.value.path;
-			FlatTreeNode<TCDBus::DeviceNode> node{
-				f_node.value, std::vector<int>(f_node.childIndices.begin(), f_node.childIndices.end())};
-			flatTree.nodes.push_back(node);
-		}
-	}
-
-	auto root = flatTree.toTree(flatTree);
-
-	auto model = new DeviceModel(root);
-	auto browser = new DeviceBrowser(*model);
-
-	auto stack = new QStackedWidget(this);
-	stack->addWidget(browser);
-	setCentralWidget(stack);
-
-	// TODO: make sure this is the only assignment
-	Globals::g_deviceBrowser = browser;
-	Globals::g_deviceModel = model;
-	Globals::g_mainStack = stack;
+	Globals::g_mainStack = m_stack;
 	Globals::g_settingsData = Settings::readSettings();
 	Globals::g_mainWindow = this;
-
-	Utils::setModelAssignableSettings(*model, Globals::g_settingsData.assignableSettings);
-
-	if (Globals::g_settingsData.autoApplyProfile)
-		model->applyChanges();
-
-	Utils::writeAssignableDefaults(*model);
 
 	// Enable tray icon when enabled in settings
 	m_trayIcon = nullptr;
 	setTrayIconEnabled(Globals::g_settingsData.useTrayIcon);
+
+	reload();
 
 	if (m_startMinimized) {
 		QTimer::singleShot(0, this, [this]() {
@@ -108,6 +75,84 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 				hide();
 			else
 				showMinimized();
+		});
+	}
+}
+
+void MainWindow::showStatus(const QString &text, bool canRetry) {
+	m_statusLabel->setText(text);
+	m_retryButton->setVisible(canRetry);
+	m_stack->setCurrentWidget(m_statusPage);
+}
+
+void MainWindow::reload() {
+	showStatus(_("Connecting to the TuxClocker daemon..."), false);
+
+	// Throw away everything built from the previous tree. Deleting later, since this can be
+	// called from the widgets that are going away
+	Globals::g_deviceModel = nullptr;
+	Globals::g_deviceBrowser = nullptr;
+	Globals::g_functionEditor = nullptr;
+	while (m_stack->count() > 1) {
+		auto widget = m_stack->widget(1);
+		m_stack->removeWidget(widget);
+		widget->deleteLater();
+	}
+	if (m_model) {
+		m_model->deleteLater();
+		m_model = nullptr;
+	}
+
+	QDBusInterface tuxclockerd("org.tuxclocker", "/", "org.tuxclocker", QDBusConnection::systemBus());
+	auto watcher = new QDBusPendingCallWatcher{tuxclockerd.asyncCall("deviceTree")};
+
+	connect(watcher, &QDBusPendingCallWatcher::finished, this,
+	    [this](QDBusPendingCallWatcher *call) {
+		    call->deleteLater();
+		    QDBusPendingReply<QString> reply = *call;
+
+		    if (!reply.isValid()) {
+			    showStatus(QString{_("Couldn't connect to TuxClocker daemon: %1")}.arg(
+					   reply.error().message()),
+				true);
+			    return;
+		    }
+		    auto doc = QJsonDocument::fromJson(reply.value().toUtf8());
+		    if (!doc.isObject()) {
+			    showStatus(_("The daemon sent a device tree that couldn't be read"), true);
+			    return;
+		    }
+		    build(doc.object());
+	    });
+}
+
+void MainWindow::build(const QJsonObject &tree) {
+	m_model = new DeviceModel(tree["nodes"].toArray(), tree["activeProfile"].toString());
+	connect(m_model, &DeviceModel::errorOccurred, this,
+	    [this](QString text) { statusBar()->showMessage(text, 15000); });
+
+	auto browser = new DeviceBrowser(*m_model);
+	m_stack->addWidget(browser);
+	m_stack->setCurrentWidget(browser);
+
+	Globals::g_deviceBrowser = browser;
+	Globals::g_deviceModel = m_model;
+
+	// Don't wait for the timer to show the first values
+	ReadablePoller::instance().pollNow();
+
+	// Profiles and factory values from before the daemon kept them
+	if (!m_migrationTried && Migration::needed()) {
+		m_migrationTried = true;
+		Migration::run(this, [this](bool ok, QString error) {
+			if (ok) {
+				statusBar()->showMessage(
+				    _("Imported your old profiles to the daemon"), 15000);
+				reload();
+			} else
+				statusBar()->showMessage(
+				    QString{_("Couldn't import your old profiles: %1")}.arg(error),
+				    30000);
 		});
 	}
 }

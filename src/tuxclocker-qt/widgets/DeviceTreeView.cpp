@@ -74,20 +74,13 @@ void DeviceTreeView::suspendChildren(const QModelIndex &index) {
 	if (!Globals::g_deviceModel)
 		return;
 
-	// TODO: readables aren't suspended when hidden and a connection using it stops
-	QVector<QString> connectedReadablePaths;
-	for (auto &conn : Globals::g_deviceModel->activeConnections())
-		connectedReadablePaths.append(conn.dynamicReadablePath);
-
 	auto cb = [=](QAbstractItemModel *model, const QModelIndex &index, int row) {
 		auto ifaceIndex = model->index(row, DeviceModel::InterfaceColumn, index);
 		auto dynProxyV = ifaceIndex.data(DeviceModel::DynamicReadableProxyRole);
 
 		if (dynProxyV.isValid()) {
 			auto proxy = qvariant_cast<DynamicReadableProxy *>(dynProxyV);
-			// Don't suspend readables that are used in connections
-			if (!connectedReadablePaths.contains(proxy->dbusPath()))
-				proxy->suspend();
+			proxy->suspend();
 		}
 
 		return model->index(row, DeviceModel::NameColumn, index);

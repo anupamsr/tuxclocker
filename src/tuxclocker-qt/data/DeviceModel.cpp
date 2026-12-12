@@ -2,12 +2,10 @@
 
 #include "AssignableProxy.hpp"
 #include "DynamicReadableProxy.hpp"
-#include <fplus/fplus.hpp>
 #include <Globals.hpp>
 #include <libintl.h>
-#include <Utils.hpp>
+#include <memory>
 #include <QApplication>
-#include <QDBusReply>
 #include <QDebug>
 #include <QtGlobal>
 #include <QStyle>
@@ -17,99 +15,86 @@
 
 // 'match' is a method in QAbstractItemModel :(
 namespace p = mpark::patterns;
-using namespace fplus;
 using namespace mpark::patterns;
 using namespace TuxClocker::Device;
 
 Q_DECLARE_METATYPE(AssignableItemData)
 Q_DECLARE_METATYPE(AssignableProxy *)
 Q_DECLARE_METATYPE(DynamicReadableProxy *)
-Q_DECLARE_METATYPE(TCDBus::Enumeration)
-Q_DECLARE_METATYPE(TCDBus::Range)
-Q_DECLARE_METATYPE(EnumerationVec)
-Q_DECLARE_METATYPE(TCDBus::Result<QString>)
 
-DeviceModel::DeviceModel(TC::TreeNode<TCDBus::DeviceNode> root, QObject *parent)
-    : QStandardItemModel(parent) {
-	qDBusRegisterMetaType<TCDBus::Enumeration>();
-	qDBusRegisterMetaType<QVector<TCDBus::Enumeration>>();
-	qDBusRegisterMetaType<TCDBus::Range>();
-	qDBusRegisterMetaType<TCDBus::Result<QString>>();
+static std::optional<QString> optString(const QJsonValue &v) {
+	if (v.isString())
+		return v.toString();
+	return std::nullopt;
+}
 
+DeviceModel::DeviceModel(const QJsonArray &nodes, const QString &activeProfile, QObject *parent)
+    : QStandardItemModel(parent), m_activeProfile(activeProfile) {
 	/* Data storage:
 		- Interface column should store assignable info for editors
-		- Name colums should store the interface type for filtering
-		- Parametrization/connection data, where? */
+		- Name colums should store the interface type for filtering */
 
 	setColumnCount(2);
 
-	std::function<void(TC::TreeNode<TCDBus::DeviceNode> node, QStandardItem *)> traverse;
-	traverse = [&traverse, this](auto node, auto item) {
-		auto conn = QDBusConnection::systemBus();
-		QDBusInterface nodeIface(
-		    "org.tuxclocker", node.value().path, "org.tuxclocker.Node", conn);
-		auto nodeName = nodeIface.property("name").toString();
+	collectNames(nodes, "");
+	addNodes(nodes, invisibleRootItem());
+}
+
+void DeviceModel::collectNames(const QJsonArray &nodes, const QString &prefix) {
+	for (auto n : nodes) {
+		auto node = n.toObject();
+		auto name = prefix + node["name"].toString();
+		m_names.insert(node["path"].toString(), name);
+		collectNames(node["children"].toArray(), name + " / ");
+	}
+}
+
+void DeviceModel::addNodes(const QJsonArray &nodes, QStandardItem *parent) {
+	for (auto n : nodes) {
+		auto node = n.toObject();
+		auto path = node["path"].toString();
+		auto kind = node["kind"].toString();
 
 		QList<QStandardItem *> rowItems;
 		auto nameItem = new QStandardItem;
-		nameItem->setText(nodeName);
-		nameItem->setData(node.value().path, NodePathRole);
+		nameItem->setText(node["name"].toString());
+		nameItem->setData(path, NodePathRole);
 		rowItems.append(nameItem);
 
-		p::match(node.value().interface)(
-		    pattern("org.tuxclocker.Assignable") =
-			[=, &rowItems] {
-				if_let(pattern(some(arg)) =
-					   setupAssignable(node, conn)) = [&](auto item) {
-					nameItem->setData(Assignable, InterfaceTypeRole);
-					auto icon = assignableIcon();
-					nameItem->setData(icon, Qt::DecorationRole);
-					rowItems.append(item);
-				};
-			},
-		    pattern("org.tuxclocker.DynamicReadable") =
-			[=, &rowItems] {
-				if_let(pattern(some(arg)) =
-					   setupDynReadable(node, conn)) = [&](auto item) {
-					auto icon = dynamicReadableIcon();
-					nameItem->setData(icon, Qt::DecorationRole);
+		if (kind == "assignable") {
+			auto item = setupAssignable(node, m_names.value(path));
+			if (item.has_value()) {
+				nameItem->setData(Assignable, InterfaceTypeRole);
+				nameItem->setData(assignableIcon(), Qt::DecorationRole);
+				rowItems.append(*item);
+			}
+		} else if (kind == "dynamic") {
+			auto item = setupDynReadable(node);
+			if (item.has_value()) {
+				nameItem->setData(dynamicReadableIcon(), Qt::DecorationRole);
+				nameItem->setData(DeviceModel::DynamicReadable, InterfaceTypeRole);
+				rowItems.append(*item);
+			}
+		} else if (kind == "static") {
+			auto item = setupStaticReadable(node);
+			if (item.has_value()) {
+				nameItem->setData(staticReadableIcon(), Qt::DecorationRole);
+				nameItem->setData(DeviceModel::StaticReadable, InterfaceTypeRole);
+				rowItems.append(*item);
+			}
+		}
+		parent->appendRow(rowItems);
 
-					nameItem->setData(
-					    DeviceModel::DynamicReadable, InterfaceTypeRole);
-					rowItems.append(item);
-					// qDebug() << item->data(DynamicReadableProxyRole);
-				};
-			},
-		    pattern("org.tuxclocker.StaticReadable") =
-			[=, &rowItems] {
-				if_let(pattern(some(arg)) =
-					   setupStaticReadable(node, conn)) = [&](auto item) {
-					auto icon = staticReadableIcon();
-					nameItem->setData(icon, Qt::DecorationRole);
-					nameItem->setData(
-					    DeviceModel::StaticReadable, InterfaceTypeRole);
-					rowItems.append(item);
-				};
-			},
-		    pattern(_) = [] {});
-		item->appendRow(rowItems);
-
-		for (auto c_node : node.children())
-			traverse(c_node, nameItem);
-	};
-	auto rootItem = invisibleRootItem();
-
-	for (auto &node : root.children())
-		traverse(node, rootItem);
+		addNodes(node["children"].toArray(), nameItem);
+	}
 }
 
-EnumerationVec toEnumVec(QVector<TCDBus::Enumeration> enums) {
-	std::vector<TCDBus::Enumeration> stdEnumVec(enums.begin(), enums.end());
-	return transform(
-	    [](auto e) {
-		    return Enumeration{e.name.toStdString(), e.key};
-	    },
-	    stdEnumVec);
+int DeviceModel::pendingCount() const {
+	int count = 0;
+	for (auto item : m_assignables)
+		if (item->isCheckable() && item->checkState() == Qt::Checked)
+			count++;
+	return count;
 }
 
 std::optional<const AssignableProxy *> DeviceModel::assignableProxyFromItem(QStandardItem *item) {
@@ -126,46 +111,53 @@ QString fromAssignmentArgument(AssignmentArgument a_arg) {
 	    pattern(_) = [] { return QString(""); });
 }
 
+QString DeviceModel::curveText(const TC::CurveSpec &spec) const {
+	return QString{_("Curve: %1")}.arg(m_names.value(spec.inputPath, spec.inputPath));
+}
+
+QString DeviceModel::curveToolTip(const TC::CurveSpec &spec) const {
+	auto kind = spec.interpolation == TC::Interpolation::Monotone ? _("smooth") : _("linear");
+	return QString{_("%1 (%2)")}.arg(curveText(spec), kind);
+}
+
 QStandardItem *DeviceModel::createAssignable(
-    TC::TreeNode<TCDBus::DeviceNode> node, QDBusConnection conn, AssignableItemData itemData) {
+    const QJsonObject &node, AssignableItemData itemData, const QString &name) {
+	auto path = node["path"].toString();
+
+	AssignableProxy::State state;
+	if (node["curve"].isObject())
+		state.curve = TC::CurveSpec::fromJson(node["curve"].toObject());
+	state.curveState = node["curveState"].toString();
+	state.inProfile = node["inProfile"].toBool();
+	state.hasReset = node["hasReset"].toBool();
+
 	auto ifaceItem = new AssignableItem(itemData.unit(), this);
-	auto proxy = new AssignableProxy(node.value().path, conn, this);
+	auto proxy = new AssignableProxy(path, state, this);
+	m_assignables.append(ifaceItem);
 
-	connect(proxy, &AssignableProxy::connectionValueChanged, [=](auto result, auto text) {
-		p::match(result)(
-		    pattern(as<QVariant>(arg)) =
-			[=](auto v) {
-				QVariant data;
-				data.setValue(connectionColor());
+	// Whether the curve failed and the row should stay red
+	auto failed = std::make_shared<bool>(state.curveState == "failed");
+	auto failMessage = std::make_shared<QString>();
 
-				if (!ifaceItem->committal()) {
-					// Don't set color when committed
-					ifaceItem->clearTargetText();
-					ifaceItem->setData(data, Qt::BackgroundRole);
-				}
-				// TODO: small annoyance: causes 10 W -> 11 W
-				// instead of desired 10 -> 11 W
-				// when committing
-				ifaceItem->setCurrentValueText(text);
-			},
-		    pattern(_) = [] {});
-	});
+	auto updateToolTip = [=] {
+		QString text;
+		if (*failed)
+			text = QString{_("Curve stopped: %1")}.arg(
+			    failMessage->isEmpty() ? _("sensor or write error") : *failMessage);
+		else if (proxy->curve().has_value())
+			text = curveToolTip(*proxy->curve());
+		else if (proxy->inProfile())
+			text = QString{_("Profile: %1")}.arg(m_activeProfile);
+		else
+			text = _("Default");
+		ifaceItem->setToolTip(text);
+	};
 
-	connect(proxy, &AssignableProxy::connectionStopped, [=](auto value) {
-		m_activeConnections.removeOne(qvariant_cast<DynamicReadableConnectionData>(value));
-	});
-
-	connect(proxy, &AssignableProxy::connectionSucceeded, [=](auto value) {
-		m_activeConnections.append(qvariant_cast<DynamicReadableConnectionData>(value));
-		//  Write successful connection value to settings
-		auto assSetting = AssignableSetting{
-		    .assignablePath = proxy->dbusPath(),
-		    .value = value,
-		};
-		auto newSettings =
-		    Settings::setAssignableSetting(Globals::g_settingsData, assSetting);
-		Utils::writeAssignableSetting(newSettings, assSetting);
-	});
+	auto updateControl = [=] {
+		ifaceItem->setControlText(proxy->curve().has_value()
+					      ? std::optional(curveText(*proxy->curve()))
+					      : std::nullopt);
+	};
 
 	QVariant pv;
 	pv.setValue(proxy);
@@ -173,10 +165,47 @@ QStandardItem *DeviceModel::createAssignable(
 	QVariant v;
 	v.setValue(itemData);
 	ifaceItem->setData(v, AssignableRole);
+	m_assignableProxyHash.insert(ifaceItem, proxy);
 
 	// Set initial text to current value (one-time at startup)
-	// Related to TODO above
-	ifaceItem->setCurrentValueText(displayText(proxy, itemData));
+	std::optional<AssignmentArgument> current;
+	if (node["value"].isDouble()) {
+		auto d = node["value"].toDouble();
+		p::match(itemData.assignableInfo())(
+		    pattern(as<RangeInfo>(arg)) =
+			[&](auto ri) {
+				if (std::holds_alternative<Range<int>>(ri))
+					current = static_cast<int>(d);
+				else
+					current = d;
+			},
+		    pattern(as<EnumerationVec>(_)) = [&] { current = static_cast<uint>(d); });
+	}
+	ifaceItem->setCurrentValueText(displayText(current, itemData));
+	updateControl();
+	updateToolTip();
+	if (*failed)
+		ifaceItem->setData(errorColor(), Qt::BackgroundRole);
+
+	connect(proxy, &AssignableProxy::curveChanged, this, [=] {
+		updateControl();
+		updateToolTip();
+	});
+
+	connect(proxy, &AssignableProxy::curveStateChanged, this,
+	    [=](QString state, QString message) {
+		    *failed = state == "failed";
+		    *failMessage = message;
+		    ifaceItem->setData(*failed ? QVariant{errorColor()} : QVariant{}, Qt::BackgroundRole);
+		    updateToolTip();
+		    if (*failed)
+			    emit errorOccurred(QString{_("%1: curve stopped: %2")}.arg(name, message));
+	    });
+
+	connect(proxy, &AssignableProxy::currentValueChanged, this,
+	    [=](std::optional<AssignmentArgument> value) {
+		    ifaceItem->setCurrentValueText(displayText(value, itemData));
+	    });
 
 	connect(ifaceItem, &AssignableItem::assignableDataChanged, [=](QVariant v) {
 		// Only show checkbox when value has been changed
@@ -191,41 +220,60 @@ QStandardItem *DeviceModel::createAssignable(
 		ifaceItem->setData(colorData, Qt::BackgroundRole);
 	});
 
-	connect(proxy, &AssignableProxy::applied, [=](auto err) {
-		ifaceItem->applyTargetText();
+	auto clearPending = [=] {
+		// Make unchecked item uncheckable too
+		// TODO: do this as soon as item is unchecked, haven't found a good way so far
+		ifaceItem->setCheckState(Qt::Unchecked);
+		ifaceItem->setCheckable(false);
+		// What the fuck do I need to this for?
+		ifaceItem->setData(QVariant(), Qt::CheckStateRole);
+	};
 
-		bool success = !err.has_value();
+	connect(proxy, &AssignableProxy::applied, this,
+	    [=](std::optional<AssignmentError> err, QVariant sent) {
+		    bool success = !err.has_value();
 
-		if (success) {
-			// Write successfully changed value to settings
-			// TODO: parametrization won't be saved here
-			Utils::writeAssignableSetting(
-			    Globals::g_settingsData, AssignableSetting{
-							 .assignablePath = proxy->dbusPath(),
-							 .value = proxy->targetValue(),
-						     });
-		}
+		    if (success && sent.isValid())
+			    ifaceItem->applyTargetText();
+		    else
+			    // Failed, or a reset which doesn't use the pending value
+			    ifaceItem->clearTargetText();
 
-		// Fade out result color
-		auto startColor = !success ? errorColor() : successColor();
-		auto anim = new QVariantAnimation;
-		anim->setDuration(fadeOutTime());
-		anim->setStartValue(startColor);
-		anim->setEndValue(QPalette().color(QPalette::Base));
+		    if (!success)
+			    emit errorOccurred(QString{_("%1: %2")}.arg(
+				name, AssignableProxy::errorText(*err)));
+		    updateToolTip();
 
-		connect(anim, &QVariantAnimation::valueChanged, [=](QVariant v) {
-			QVariant iv;
-			iv.setValue(v.value<QColor>());
-			ifaceItem->setData(iv, Qt::BackgroundRole);
-		});
+		    // Fade out result color
+		    auto startColor = !success ? errorColor() : successColor();
+		    auto anim = new QVariantAnimation;
+		    anim->setDuration(fadeOutTime());
+		    anim->setStartValue(startColor);
+		    anim->setEndValue(QPalette().color(QPalette::Base));
 
-		connect(anim, &QVariantAnimation::finished, [=] {
-			// Set invalid color to 'reset' the color
-			ifaceItem->setData(QVariant(), Qt::BackgroundRole);
-		});
+		    connect(anim, &QVariantAnimation::valueChanged, [=](QVariant v) {
+			    QVariant iv;
+			    iv.setValue(v.value<QColor>());
+			    ifaceItem->setData(iv, Qt::BackgroundRole);
+		    });
 
-		anim->start(QAbstractAnimation::DeleteWhenStopped);
-	});
+		    connect(anim, &QVariantAnimation::finished, [=] {
+			    // Set invalid color to 'reset' the color
+			    ifaceItem->setData(*failed ? QVariant{errorColor()} : QVariant{},
+				Qt::BackgroundRole);
+		    });
+
+		    anim->start(QAbstractAnimation::DeleteWhenStopped);
+	    });
+
+	// A reset that was done with a pending value, or a value overwritten by a reset
+	connect(proxy, &AssignableProxy::applied, this,
+	    [=](std::optional<AssignmentError>, QVariant sent) {
+		    if (!sent.isValid()) {
+			    proxy->setValue(QVariant());
+			    clearPending();
+		    }
+	    });
 
 	connect(this, &DeviceModel::changesApplied, [=] {
 		// Don't apply if unchecked
@@ -234,18 +282,25 @@ QStandardItem *DeviceModel::createAssignable(
 		} else {
 			ifaceItem->clearTargetText();
 		}
-		// Make unchecked item uncheckable too
-		// TODO: do this as soon as item is unchecked, haven't found a good way so far
-		ifaceItem->setCheckState(Qt::Unchecked);
-		ifaceItem->setCheckable(false);
-		// What the fuck do I need to this for?
-		ifaceItem->setData(QVariant(), Qt::CheckStateRole);
+		clearPending();
+	});
+
+	connect(this, &DeviceModel::changesDiscarded, [=] {
+		if (ifaceItem->checkState() != Qt::Checked)
+			return;
+		proxy->setValue(QVariant());
+		ifaceItem->clearTargetText();
+		auto data = ifaceItem->data(AssignableRole).value<AssignableItemData>();
+		data.setValue(QVariant());
+		ifaceItem->setData(QVariant::fromValue(data), AssignableRole);
+		ifaceItem->setData(*failed ? QVariant{errorColor()} : QVariant{}, Qt::BackgroundRole);
+		clearPending();
 	});
 	return ifaceItem;
 }
 
-QString DeviceModel::displayText(AssignableProxy *proxy, AssignableItemData data) {
-	auto currentValue = proxy->currentValue();
+QString DeviceModel::displayText(
+    std::optional<AssignmentArgument> currentValue, AssignableItemData data) {
 	auto defVal = _("No value set");
 	if (!currentValue.has_value())
 		return defVal;
@@ -262,12 +317,10 @@ QString DeviceModel::displayText(AssignableProxy *proxy, AssignableItemData data
 				return QString::fromStdString(e.name);
 			}
 		}
-		// TODO: not that helpful message without any name or DBus path
 		qWarning("Tried to get name for invalid Enumeration index %u", index);
 		return defVal;
 	}
 
-	auto unit = data.unit();
 	if (std::holds_alternative<RangeInfo>(a_info)) {
 		return fromAssignmentArgument(currentValue.value());
 	}
@@ -287,62 +340,33 @@ QVariant DeviceModel::data(const QModelIndex &index, int role) const {
 	return QStandardItemModel::data(index, role);
 }
 
-std::optional<QString> fromDBusResult(TCDBus::Result<QString> res) {
-	if (res.error)
-		return std::nullopt;
-	return res.value;
-}
-
 std::optional<QStandardItem *> DeviceModel::setupAssignable(
-    TC::TreeNode<TCDBus::DeviceNode> node, QDBusConnection conn) {
-	QDBusInterface ifaceNode(
-	    "org.tuxclocker", node.value().path, "org.tuxclocker.Assignable", conn);
+    const QJsonObject &node, const QString &name) {
+	auto unit = optString(node["unit"]);
+	auto info = node["info"].toObject();
+	auto type = info["type"].toString();
 
-	// Calling QObject::property used to work for getting (some) DBus properties but now we have
-	// to do this..
-	QDBusInterface propIface{
-	    "org.tuxclocker", node.value().path, "org.freedesktop.DBus.Properties", conn};
-	QDBusReply<QDBusVariant> a_reply =
-	    propIface.call("Get", "org.tuxclocker.Assignable", "assignableInfo");
-	QDBusReply<QDBusVariant> u_reply =
-	    propIface.call("Get", "org.tuxclocker.Assignable", "unit");
-
-	if (!a_reply.isValid() || !u_reply.isValid()) {
-		// This code path shouldn't be reached
-		// The DBus path is contained in the error message
-		qWarning("Could not get assignableInfo or unit for Assignable "
-			 "due to error(s) \"%s\" and \"%s\"",
-		    qPrintable(a_reply.error().message()), qPrintable(u_reply.error().message()));
-		return std::nullopt;
-	}
-	// Calling QDBusReply::value() should ge safe here
-	// Need to serialize manually into the proper types
-	auto unit = fromDBusResult(
-	    qdbus_cast<TCDBus::Result<QString>>(u_reply.value().variant().value<QDBusArgument>()));
-
-	// What a mess...
-	auto assInfoRaw =
-	    a_reply.value().variant().value<QDBusVariant>().variant().value<QDBusArgument>();
-	// TODO: get initial value
-
-	// Use DBus signature to know the type of Assignable
-	if (assInfoRaw.currentSignature() == "(vv)") {
-		// RangeInfo
-		auto range = qdbus_cast<TCDBus::Range>(assInfoRaw);
-		AssignableItemData data{range.toAssignableInfo(), unit};
-		return createAssignable(node, conn, data);
-	} else if (assInfoRaw.currentSignature() == "a(us)") {
-		// EnumerationVec
-		auto enumVec = qdbus_cast<QVector<TCDBus::Enumeration>>(assInfoRaw);
-		AssignableItemData data{toEnumVec(enumVec), unit};
-		return createAssignable(node, conn, data);
+	if (type == "range") {
+		RangeInfo range;
+		if (info["integer"].toBool())
+			range = Range<int>{info["min"].toInt(), info["max"].toInt()};
+		else
+			range = Range<double>{info["min"].toDouble(), info["max"].toDouble()};
+		return createAssignable(node, AssignableItemData{range, unit}, name);
+	} else if (type == "enum") {
+		EnumerationVec enums;
+		for (auto e : info["entries"].toArray()) {
+			auto entry = e.toObject();
+			enums.push_back(Enumeration{
+			    entry["name"].toString().toStdString(), static_cast<uint>(entry["key"].toInt())});
+		}
+		return createAssignable(node, AssignableItemData{enums, unit}, name);
 	}
 	return std::nullopt;
 }
 
 template <typename T>
 void updateReadItemText(QStandardItem *item, T value, std::optional<QString> unit) {
-	// TODO: this can be made a lot (around 3x) faster by using direct copying
 	// Form a string of the form "1000 MHz" if has unit
 	QString valueText;
 	if (std::is_same<T, double>())
@@ -356,14 +380,13 @@ void updateReadItemText(QStandardItem *item, T value, std::optional<QString> uni
 	item->setText(text);
 }
 
-std::optional<QStandardItem *> DeviceModel::setupDynReadable(
-    TC::TreeNode<TCDBus::DeviceNode> node, QDBusConnection conn) {
+std::optional<QStandardItem *> DeviceModel::setupDynReadable(const QJsonObject &node) {
 	auto item = new QStandardItem;
-	auto proxy = new DynamicReadableProxy(node.value().path, conn, this);
+	auto unit = optString(node["unit"]);
+	auto proxy = new DynamicReadableProxy(node["path"].toString(), unit, this);
 	QVariant v;
 	v.setValue(proxy);
 	item->setData(v, DynamicReadableProxyRole);
-	auto unit = proxy->unit();
 
 	connect(proxy, &DynamicReadableProxy::valueChanged, [=](ReadResult res) {
 		p::match(res)(
@@ -384,24 +407,12 @@ std::optional<QStandardItem *> DeviceModel::setupDynReadable(
 	return item;
 }
 
-std::optional<QStandardItem *> DeviceModel::setupStaticReadable(
-    TC::TreeNode<TCDBus::DeviceNode> node, QDBusConnection conn) {
-	QDBusInterface staticIface(
-	    "org.tuxclocker", node.value().path, "org.tuxclocker.StaticReadable", conn);
-	auto value = staticIface.property("value").value<QDBusVariant>().variant().toString();
-	// Workaround from DynamicReadableProxy for getting property with custom type
-	QDBusInterface propIface(
-	    "org.tuxclocker", node.value().path, "org.freedesktop.DBus.Properties", conn);
-	QDBusReply<QDBusVariant> reply =
-	    propIface.call("Get", "org.tuxclocker.StaticReadable", "unit");
-	if (!reply.isValid())
-		return std::nullopt;
-	auto arg = reply.value().variant().value<QDBusArgument>();
-	TCDBus::Result<QString> unit;
-	arg >> unit;
-
-	if (!unit.error)
-		value += " " + unit.value;
+std::optional<QStandardItem *> DeviceModel::setupStaticReadable(const QJsonObject &node) {
+	auto v = node["value"];
+	QString value = v.isString() ? v.toString() : QString::number(v.toDouble());
+	auto unit = optString(node["unit"]);
+	if (unit.has_value())
+		value += " " + *unit;
 
 	auto item = new QStandardItem;
 	item->setData(value, Qt::DisplayRole);

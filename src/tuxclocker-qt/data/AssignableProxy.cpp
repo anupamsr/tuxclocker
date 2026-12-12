@@ -1,11 +1,13 @@
 #include "AssignableProxy.hpp"
 
 #include <DBusTypes.hpp>
-#include <DynamicReadableConnection.hpp>
-#include <Globals.hpp>
-#include <Utils.hpp>
-#include <QDBusReply>
+#include <libintl.h>
 #include <QDBusMessage>
+#include <QDBusMetaType>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+
+#define _(String) gettext(String)
 
 namespace TCD = TuxClocker::DBus;
 
@@ -15,51 +17,30 @@ Q_DECLARE_METATYPE(TCD::Result<int>)
 Q_DECLARE_METATYPE(TCD::Result<QString>)
 Q_DECLARE_METATYPE(TCD::Result<QDBusVariant>)
 
-AssignableProxy::AssignableProxy(QString path, QDBusConnection conn, QObject *parent)
-    : QObject(parent) {
+AssignableProxy::AssignableProxy(QString path, State state, QObject *parent)
+    : QObject(parent), m_path(path), m_state(state),
+      m_iface("org.tuxclocker", path, "org.tuxclocker.Assignable", QDBusConnection::systemBus()) {
 	qDBusRegisterMetaType<TCD::Result<int>>();
 	qDBusRegisterMetaType<TCD::Result<QString>>();
 	qDBusRegisterMetaType<TCD::Result<QDBusVariant>>();
-	m_iface =
-	    new QDBusInterface("org.tuxclocker", path, "org.tuxclocker.Assignable", conn, this);
 
-	m_connection = nullptr;
+	QDBusConnection::systemBus().connect("org.tuxclocker", path, "org.tuxclocker.Assignable",
+	    "curveStateChanged", this, SLOT(onCurveState(QString, QString)));
 }
 
-std::optional<AssignmentError> AssignableProxy::doApply(const QVariant &v) {
-	// qDebug() << v;
-	QDBusReply<TCD::Result<int>> reply = m_iface->call("assign", v);
-	if (reply.isValid()) {
-		TCD::Result<AssignmentError> ar{
-		    reply.value().error, static_cast<AssignmentError>(reply.value().value)};
-		// qDebug("Success!");
-		return ar.toOptional();
+QString AssignableProxy::errorText(AssignmentError err) {
+	switch (err) {
+	case AssignmentError::InvalidArgument:
+		return _("Invalid argument");
+	case AssignmentError::InvalidType:
+		return _("Invalid type");
+	case AssignmentError::NoPermission:
+		return _("Permission denied");
+	case AssignmentError::OutOfRange:
+		return _("Value out of range");
+	default:
+		return _("Unknown error");
 	}
-	// TODO: indicate dbus error
-	return AssignmentError::UnknownError;
-}
-
-std::optional<DynamicReadableProxy *> fromPath(QString path) {
-	DynamicReadableProxy *retval = nullptr;
-
-	auto cb = [&](auto model, auto index, int row) {
-		auto ifaceIndex = model->index(row, DeviceModel::InterfaceColumn, index);
-		auto dynProxyV = ifaceIndex.data(DeviceModel::DynamicReadableProxyRole);
-
-		if (dynProxyV.isValid()) {
-			auto dynProxy = qvariant_cast<DynamicReadableProxy *>(dynProxyV);
-			if (dynProxy->dbusPath() == path) {
-				// TODO: stop recursing here
-				retval = dynProxy;
-			}
-		}
-		return model->index(row, DeviceModel::NameColumn, index);
-	};
-	Utils::traverseModel(cb, Globals::g_deviceModel);
-
-	if (retval)
-		return retval;
-	return std::nullopt;
 }
 
 void AssignableProxy::apply() {
@@ -67,72 +48,68 @@ void AssignableProxy::apply() {
 	if (m_value.isNull())
 		return;
 
-	// Stop existing parametrization
-	if (m_connection) {
-		emit connectionStopped(m_connectionValue);
-		disconnect(m_connection, nullptr, nullptr, nullptr);
-		m_connection->stop();
-		delete m_connection;
-		m_connection = nullptr;
-		m_connectionValue = QVariant();
-	}
-
-	// Parametrization
-	if (m_value.canConvert<DynamicReadableConnectionData>()) {
-		auto data = m_value.value<DynamicReadableConnectionData>();
-		auto opt = fromPath(data.dynamicReadablePath);
-
-		if (opt.has_value()) {
-			auto proxy = opt.value();
-			m_connection = new DynamicReadableConnection<uint>{*proxy, data};
-
-			// We use this to save succeeded parametrization data
-			// to settings, since keeping m_value around would affect the view
-			m_connectionValue = m_value;
-			startConnection();
-			m_signalConnectionSuccess = true;
-			m_value = QVariant();
-			return;
-		}
-	}
-
-	// Use QDBusVariant since otherwise tries to call with the wrong signature
-	QDBusVariant dv(m_value);
-	QVariant v;
-	v.setValue(dv);
-	emit applied(doApply(v));
-	// Indicate that there's no pending value to applied by making value invalid
+	auto value = m_value;
+	// Indicate that there's no pending value to apply by making value invalid
 	m_value = QVariant();
+
+	if (value.canConvert<TC::CurveSpec>())
+		call("setCurve", {value.value<TC::CurveSpec>().toJsonString()}, value);
+	else
+		// Use QDBusVariant since otherwise tries to call with the wrong signature
+		call("assign", {QVariant::fromValue(QDBusVariant{value})}, value);
 }
 
-void AssignableProxy::startConnection() {
-	QObject::connect(m_connection, &AssignableConnection::targetValueChanged,
-	    [this](auto targetValue, auto text) {
-		    auto err = doApply(targetValue);
-		    if (err.has_value())
-			    emit connectionValueChanged(err.value(), text);
-		    else {
-			    emit connectionValueChanged(targetValue, text);
-			    if (m_signalConnectionSuccess) {
-				    emit connectionSucceeded(m_connectionValue);
-				    m_signalConnectionSuccess = false;
+void AssignableProxy::resetToDefault() { call("resetToDefault", {}, QVariant()); }
+
+void AssignableProxy::call(const QString &method, const QVariantList &args, QVariant sent) {
+	auto watcher = new QDBusPendingCallWatcher{m_iface.asyncCallWithArgumentList(method, args)};
+
+	connect(watcher, &QDBusPendingCallWatcher::finished, this,
+	    [=](QDBusPendingCallWatcher *call) {
+		    call->deleteLater();
+		    QDBusPendingReply<TCD::Result<int>> reply = *call;
+
+		    std::optional<AssignmentError> err;
+		    if (!reply.isValid()) {
+			    // Daemon denied access or went away
+			    err = (reply.error().name() == "org.tuxclocker.Error.NotAuthorized" ||
+				      reply.error().type() == QDBusError::AccessDenied)
+				      ? AssignmentError::NoPermission
+				      : AssignmentError::UnknownError;
+		    } else if (reply.value().error)
+			    err = static_cast<AssignmentError>(reply.value().value);
+
+		    if (!err.has_value()) {
+			    if (method == "setCurve") {
+				    m_state.curve = sent.value<TC::CurveSpec>();
+				    m_state.curveState = "running";
+				    m_state.inProfile = true;
+				    emit curveChanged();
+			    } else if (method == "assign") {
+				    m_state.curve = std::nullopt;
+				    m_state.curveState = "stopped";
+				    m_state.inProfile = true;
+				    emit curveChanged();
+			    } else {
+				    m_state.curve = std::nullopt;
+				    m_state.curveState = "stopped";
+				    m_state.inProfile = false;
+				    emit curveChanged();
 			    }
 		    }
+		    emit applied(err, sent);
+		    if (!err.has_value() && method == "resetToDefault")
+			    refreshCurrentValue();
 	    });
-	// Emit started signal in case a connection emits a new value right away
-	emit connectionStarted();
-	m_connection->start();
 }
 
 // DBus type to the more precise C++ type
-std::optional<AssignmentArgument> toAssignmentArgument(TCD::Result<QDBusVariant> res) {
+static std::optional<AssignmentArgument> toAssignmentArgument(TCD::Result<QDBusVariant> res) {
 	if (res.error)
 		return std::nullopt;
 
-	auto type = static_cast<QMetaType::Type>(res.value.variant().typeId());
 	auto v = res.value.variant();
-
-	switch (type) {
+	switch (static_cast<QMetaType::Type>(v.typeId())) {
 	case QMetaType::Int:
 		return v.value<int>();
 	case QMetaType::UInt:
@@ -144,11 +121,18 @@ std::optional<AssignmentArgument> toAssignmentArgument(TCD::Result<QDBusVariant>
 	}
 }
 
-std::optional<AssignmentArgument> AssignableProxy::currentValue() {
-	QDBusReply<TCD::Result<QDBusVariant>> reply = m_iface->call("currentValue");
-	if (!reply.isValid())
-		return std::nullopt;
-	return toAssignmentArgument(reply.value());
+void AssignableProxy::refreshCurrentValue() {
+	auto watcher = new QDBusPendingCallWatcher{m_iface.asyncCall("currentValue")};
+	connect(watcher, &QDBusPendingCallWatcher::finished, this,
+	    [=](QDBusPendingCallWatcher *call) {
+		    call->deleteLater();
+		    QDBusPendingReply<TCD::Result<QDBusVariant>> reply = *call;
+		    if (reply.isValid())
+			    emit currentValueChanged(toAssignmentArgument(reply.value()));
+	    });
 }
 
-QString AssignableProxy::dbusPath() { return m_iface->path(); }
+void AssignableProxy::onCurveState(QString state, QString message) {
+	m_state.curveState = state;
+	emit curveStateChanged(state, message);
+}

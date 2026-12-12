@@ -9,12 +9,11 @@
 */
 
 #include "DynamicReadableProxy.hpp"
-#include <AssignableConnection.hpp>
+#include <CurveSpec.hpp>
 #include <AssignableProxy.hpp>
 #include <boost/signals2.hpp>
 #include <DeviceProxyModel.hpp>
 #include <DragChartView.hpp>
-#include <DynamicReadableConnection.hpp>
 #include <libintl.h>
 #include <NodeSelector.hpp>
 #include <patterns.hpp>
@@ -57,7 +56,7 @@ public:
 		m_rangeInfo = rangeInfo;
 	}
 	// Show an existing curve and select the readable it's connected to
-	void setConnectionData(std::optional<DynamicReadableConnectionData>);
+	void setConnectionData(std::optional<TuxClocker::CurveSpec>);
 	void setAssignableText(QString name, std::optional<QString> unit) {
 		m_dependableLabel->setText(QString{_("Connecting %1 with:")}.arg(name));
 		m_dragView->yAxis().setTitleText(name);
@@ -70,15 +69,13 @@ public:
 		}
 	}
 
-	boost::signals2::signal<void(std::shared_ptr<AssignableConnection>)>
-	    assignableConnectionChanged;
 signals:
 	void cancelled();
-	void connectionDataChanged(DynamicReadableConnectionData);
+	void curveChanged(TuxClocker::CurveSpec);
 private:
 	Q_OBJECT
 
-	RangeInfo m_rangeInfo;
+	TuxClocker::Device::RangeInfo m_rangeInfo;
 	DeviceModel &m_model;
 	DeviceProxyModel m_proxyModel;
 	DragChartView *m_dragView;

@@ -1,71 +1,112 @@
 #include "DynamicReadableProxy.hpp"
 
-#include <DBusTypes.hpp>
-#include <QDBusMetaType>
-#include <QDBusReply>
-#include <QDebug>
+#include <cmath>
+#include <QDBusConnection>
+#include <QDBusInterface>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QJsonDocument>
+#include <QJsonObject>
 
-namespace TCD = TuxClocker::DBus;
 using namespace TuxClocker::Device;
 
-Q_DECLARE_METATYPE(TCD::Result<QDBusVariant>)
-Q_DECLARE_METATYPE(TCD::Result<QString>)
-
-ReadResult toTCResult(TCD::Result<QDBusVariant> res) {
-	if (res.error)
-		return static_cast<ReadError>(res.value.variant().toInt());
-
-	auto type = static_cast<QMetaType::Type>(res.value.variant().typeId());
-	auto v = res.value.variant();
-
-	switch (type) {
-	case QMetaType::Int:
-		return v.value<int>();
-	case QMetaType::UInt:
-		return v.value<uint>();
-	case QMetaType::Double:
-		return v.value<double>();
-	default:
-		// TODO: indicate unhandled value
-		return ReadError::UnknownError;
-	}
+ReadablePoller &ReadablePoller::instance() {
+	static ReadablePoller poller;
+	return poller;
 }
 
-DynamicReadableProxy::DynamicReadableProxy(QString path, QDBusConnection conn, QObject *parent)
-    : QObject(parent), m_iface("org.tuxclocker", path, "org.tuxclocker.DynamicReadable", conn) {
-	qDBusRegisterMetaType<TCD::Result<QDBusVariant>>();
-	qDBusRegisterMetaType<TCD::Result<QString>>();
-
+ReadablePoller::ReadablePoller() {
+	connect(&m_timer, &QTimer::timeout, this, &ReadablePoller::poll);
 	m_timer.start(m_updateInterval);
-
-	connect(&m_timer, &QTimer::timeout, [=] {
-		auto asyncCall = m_iface.asyncCall("value");
-		auto watcher = new QDBusPendingCallWatcher{asyncCall};
-
-		connect(watcher, &QDBusPendingCallWatcher::finished,
-		    [=](QDBusPendingCallWatcher *call) {
-			    QDBusPendingReply<TCD::Result<QDBusVariant>> reply = *call;
-			    if (!reply.isValid())
-				    emit valueChanged(ReadError::UnknownError);
-			    else
-				    emit valueChanged(toTCResult(reply.value()));
-			    delete call;
-		    });
-	});
 }
 
-std::optional<QString> DynamicReadableProxy::unit() {
-	/* Workaround for QVariant, or whatever errors out braindeath by calling
-	   the method instead */
-	QDBusInterface propIface("org.tuxclocker", m_iface.path(),
-	    "org.freedesktop.DBus.Properties", m_iface.connection());
-	QDBusReply<QDBusVariant> reply =
-	    propIface.call("Get", "org.tuxclocker.DynamicReadable", "unit");
-	if (!reply.isValid()) {
-		return std::nullopt;
+void ReadablePoller::add(DynamicReadableProxy *proxy) { m_proxies.insert(proxy->dbusPath(), proxy); }
+
+void ReadablePoller::remove(DynamicReadableProxy *proxy) {
+	// Another proxy might have replaced it, eg. when the model was rebuilt
+	if (m_proxies.value(proxy->dbusPath()) == proxy)
+		m_proxies.remove(proxy->dbusPath());
+}
+
+void ReadablePoller::hold(bool on) {
+	m_holds = qMax(0, m_holds + (on ? 1 : -1));
+	if (on)
+		pollNow();
+}
+
+void ReadablePoller::pollNow() { poll(); }
+
+bool ReadablePoller::wanted() const {
+	if (m_holds > 0)
+		return true;
+	for (auto proxy : m_proxies)
+		if (proxy->active())
+			return true;
+	return false;
+}
+
+void ReadablePoller::poll() {
+	// A slow daemon shouldn't make calls pile up
+	if (m_inFlight || !wanted())
+		return;
+	m_inFlight = true;
+
+	QDBusInterface iface{"org.tuxclocker", "/", "org.tuxclocker", QDBusConnection::systemBus()};
+	auto watcher = new QDBusPendingCallWatcher{iface.asyncCall("readAll")};
+	connect(watcher, &QDBusPendingCallWatcher::finished, this,
+	    [this](QDBusPendingCallWatcher *call) {
+		    call->deleteLater();
+		    m_inFlight = false;
+
+		    QDBusPendingReply<QString> reply = *call;
+		    if (!reply.isValid()) {
+			    for (auto proxy : m_proxies)
+				    if (proxy->active())
+					    proxy->setReading(ReadError::UnknownError);
+			    return;
+		    }
+		    auto readings = QJsonDocument::fromJson(reply.value().toUtf8()).object();
+		    // Proxies can be removed from the hash by their owners' slots
+		    auto proxies = m_proxies;
+		    for (auto it = proxies.begin(); it != proxies.end(); ++it) {
+			    auto value = readings.value(it.key());
+			    if (value.isDouble()) {
+				    auto d = value.toDouble();
+				    if (std::floor(d) == d && std::abs(d) < 1e9)
+					    it.value()->setReading(ReadableValue{static_cast<int>(d)});
+				    else
+					    it.value()->setReading(ReadableValue{d});
+			    } else
+				    it.value()->setReading(ReadError::UnknownError);
+		    }
+	    });
+}
+
+DynamicReadableProxy::DynamicReadableProxy(
+    QString path, std::optional<QString> unit, QObject *parent)
+    : QObject(parent), m_path(path), m_unit(unit) {
+	ReadablePoller::instance().add(this);
+}
+
+DynamicReadableProxy::~DynamicReadableProxy() { ReadablePoller::instance().remove(this); }
+
+void DynamicReadableProxy::resume() {
+	if (!m_active) {
+		m_active = true;
+		ReadablePoller::instance().pollNow();
 	}
-	auto arg = reply.value().variant().value<QDBusArgument>();
-	TCD::Result<QString> value;
-	arg >> value;
-	return (value.error) ? std::nullopt : std::optional(value.value);
+}
+
+void DynamicReadableProxy::setReading(ReadResult res) {
+	if (auto v = std::get_if<ReadableValue>(&res)) {
+		if (auto i = std::get_if<int>(v))
+			m_last = *i;
+		else if (auto d = std::get_if<double>(v))
+			m_last = *d;
+	} else
+		m_last = std::nullopt;
+
+	// Hidden rows don't need updates, but the value is kept for curve markers
+	if (m_active)
+		emit valueChanged(res);
 }

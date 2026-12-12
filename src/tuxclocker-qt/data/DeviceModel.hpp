@@ -3,22 +3,19 @@
 #include "AssignableItem.hpp"
 #include "AssignableItemData.hpp"
 #include "DynamicReadableProxy.hpp"
+#include <CurveSpec.hpp>
 
-#include <DBusTypes.hpp>
 #include <Device.hpp>
-#include <DynamicReadableConnectionData.hpp>
 #include <patterns.hpp>
-#include <QDBusConnection>
-#include <QDBusInterface>
 #include <QFlags>
 #include <QHash>
 #include <QIcon>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QStandardItemModel>
 #include <QPalette>
-#include <Tree.hpp>
 
 namespace TC = TuxClocker;
-namespace TCDBus = TuxClocker::DBus;
 
 // Why the fuck do I have to forward declare this?
 class AssignableItem;
@@ -26,7 +23,8 @@ class AssignableProxy;
 
 class DeviceModel : public QStandardItemModel {
 public:
-	DeviceModel(TC::TreeNode<TCDBus::DeviceNode> root, QObject *parent = nullptr);
+	// nodes is the "nodes" array of the daemon's deviceTree()
+	DeviceModel(const QJsonArray &nodes, const QString &activeProfile, QObject *parent = nullptr);
 	enum ColumnType {
 		NameColumn = 0,	    // Node name
 		InterfaceColumn = 1 // Column for presenting interfaces
@@ -35,7 +33,6 @@ public:
 	enum Role {
 		AssignableRole = Qt::UserRole, // Holds the data about the assignable
 		AssignableProxyRole,
-		ConnectionRole, // Data about the connection
 		DynamicReadableProxyRole,
 		InterfaceTypeRole, // InterfaceType
 		NodeNameRole,
@@ -52,6 +49,9 @@ public:
 
 	// For decoupling AssignableItems created in the model
 	void applyChanges() { emit changesApplied(); }
+	void discardChanges() { emit changesDiscarded(); }
+	// Assignables with a value that hasn't been sent yet
+	int pendingCount() const;
 	QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
 	static QIcon assignableIcon() { return QIcon::fromTheme("edit-entry"); }
 	// Get AssignableProxy of an item
@@ -60,25 +60,32 @@ public:
 	// QVariant data(QModelIndex&);
 	static QIcon dynamicReadableIcon() { return QIcon(":/ruler.svg"); }
 	static QIcon staticReadableIcon() { return QIcon::fromTheme("help-about"); }
-	QVector<DynamicReadableConnectionData> activeConnections() { return m_activeConnections; }
 signals:
 	void changesApplied();
+	void changesDiscarded();
+	// Something the user should see, eg. a failed assignment
+	void errorOccurred(QString text);
 private:
 	Q_OBJECT
 
-	QVector<DynamicReadableConnectionData> m_activeConnections;
 	QHash<QStandardItem *, AssignableProxy *> m_assignableProxyHash;
+	QVector<AssignableItem *> m_assignables;
+	// Display names of nodes by path, for describing what a curve reads
+	QHash<QString, QString> m_names;
+	QString m_activeProfile;
+
+	void collectNames(const QJsonArray &nodes, const QString &prefix);
+	void addNodes(const QJsonArray &nodes, QStandardItem *parent);
 
 	// Separate handling interfaces since otherwise we run out of columns
 	QStandardItem *createAssignable(
-	    TC::TreeNode<TCDBus::DeviceNode> node, QDBusConnection conn, AssignableItemData data);
-	std::optional<QStandardItem *> setupAssignable(
-	    TC::TreeNode<TCDBus::DeviceNode> node, QDBusConnection conn);
-	std::optional<QStandardItem *> setupDynReadable(
-	    TC::TreeNode<TCDBus::DeviceNode> node, QDBusConnection conn);
-	std::optional<QStandardItem *> setupStaticReadable(
-	    TC::TreeNode<TCDBus::DeviceNode> node, QDBusConnection conn);
-	QString displayText(AssignableProxy *proxy, AssignableItemData data);
+	    const QJsonObject &node, AssignableItemData data, const QString &name);
+	std::optional<QStandardItem *> setupAssignable(const QJsonObject &node, const QString &name);
+	std::optional<QStandardItem *> setupDynReadable(const QJsonObject &node);
+	std::optional<QStandardItem *> setupStaticReadable(const QJsonObject &node);
+	QString curveText(const TC::CurveSpec &) const;
+	QString curveToolTip(const TC::CurveSpec &) const;
+	QString displayText(std::optional<TC::Device::AssignmentArgument>, AssignableItemData data);
 	constexpr int fadeOutTime() { return 5000; } // milliseconds
 	constexpr int transparency() { return 120; } // 0-255
 	// Colors for items

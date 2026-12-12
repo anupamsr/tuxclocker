@@ -68,12 +68,11 @@ FunctionEditor::FunctionEditor(DeviceModel &model, QWidget *parent)
 		if (points.length() < 2)
 			return;
 
-		auto data = DynamicReadableConnectionData{
-		    .points = points,
-		    .dynamicReadablePath = proxy->dbusPath(),
-		    .rangeInfo = m_rangeInfo,
-		};
-		emit connectionDataChanged(data);
+		TuxClocker::CurveSpec spec;
+		spec.inputPath = proxy->dbusPath();
+		for (auto &point : points)
+			spec.points.push_back({point.x(), point.y()});
+		emit curveChanged(spec);
 		this->close();
 	});
 
@@ -85,27 +84,30 @@ FunctionEditor::FunctionEditor(DeviceModel &model, QWidget *parent)
 	Globals::g_functionEditor = this;
 }
 
-void FunctionEditor::setConnectionData(std::optional<DynamicReadableConnectionData> data) {
+void FunctionEditor::setConnectionData(std::optional<TuxClocker::CurveSpec> data) {
 	// Editor is shared between assignables: drop the previous readable first,
 	// so Apply can't connect to something the user didn't choose
 	clearReadable();
 
-	if (!data.has_value() || data->points.length() < 2) {
+	if (!data.has_value() || data->points.size() < 2) {
 		m_dragView->setVector({});
 		return;
 	}
 
 	// Make sure all points are visible
 	qreal maxX = m_dragView->xAxis().max();
-	for (auto &point : data->points)
-		maxX = std::max(maxX, point.x());
+	QVector<QPointF> points;
+	for (auto &point : data->points) {
+		maxX = std::max(maxX, point.x);
+		points.append(QPointF{point.x, point.y});
+	}
 	if (maxX > m_dragView->xAxis().max())
 		m_dragView->xAxis().setMax(maxX);
 
-	m_dragView->setVector(data->points);
+	m_dragView->setVector(points);
 
 	auto matches = m_proxyModel.match(m_proxyModel.index(0, DeviceModel::NameColumn),
-	    DeviceModel::NodePathRole, data->dynamicReadablePath, 1,
+	    DeviceModel::NodePathRole, data->inputPath, 1,
 	    Qt::MatchExactly | Qt::MatchRecursive);
 	// Readable doesn't exist anymore, user needs to select another one
 	if (matches.isEmpty())

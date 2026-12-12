@@ -29,7 +29,9 @@ DeviceBrowser::DeviceBrowser(DeviceModel &model, QWidget *parent)
 
 	m_flagLabel = new QLabel(_("Showing:"));
 	m_apply = new QPushButton(_("Apply changes"));
-	m_apply->setEnabled(true);
+	m_discard = new QPushButton(_("Discard"));
+	m_discard->setToolTip(_("Forget the changes that haven't been applied"));
+	updatePending();
 
 	m_flagEditor = new FlagEditor(
 	    QList({std::tuple(QString(_("Assignables")), DeviceModel::assignableIcon(),
@@ -41,6 +43,13 @@ DeviceBrowser::DeviceBrowser(DeviceModel &model, QWidget *parent)
 	    this);
 
 	connect(m_apply, &QPushButton::pressed, &m_deviceModel, &DeviceModel::applyChanges);
+	connect(m_discard, &QPushButton::pressed, &m_deviceModel, &DeviceModel::discardChanges);
+	// Also fires for check state changes, which is what makes a change pending
+	connect(&m_deviceModel, &QAbstractItemModel::dataChanged, this,
+	    [this](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
+		    if (roles.isEmpty() || roles.contains(Qt::CheckStateRole))
+			    updatePending();
+	    });
 
 	m_flagEditor->setFlags(DeviceModel::AllInterfaces);
 
@@ -62,16 +71,16 @@ DeviceBrowser::DeviceBrowser(DeviceModel &model, QWidget *parent)
 
 			connect(m_settings, &Settings::settingsSaved, [=](auto data) {
 				Globals::g_mainStack->setCurrentWidget(this);
-				// No-op when data.assignableSettings is empty
-				Utils::setModelAssignableSettings(
-				    *Globals::g_deviceModel, data.assignableSettings);
-
-				if (data.autoApplyProfile && data.currentProfile.has_value())
-					m_deviceModel.applyChanges();
-
 				Globals::g_mainWindow->setTrayIconEnabled(data.useTrayIcon);
 			});
+
+			// The profile's values are in the daemon, so just ask for them again
+			connect(m_settings, &Settings::activeProfileChanged, [=] {
+				Globals::g_mainStack->setCurrentWidget(this);
+				Globals::g_mainWindow->reload();
+			});
 		}
+		m_settings->refresh();
 		Globals::g_mainStack->setCurrentWidget(m_settings);
 	});
 
@@ -80,7 +89,16 @@ DeviceBrowser::DeviceBrowser(DeviceModel &model, QWidget *parent)
 	m_layout->addWidget(m_flagLabel, 0, 1, 1, 1, Qt::AlignRight);
 	m_layout->addWidget(m_flagEditor, 0, 2);
 	m_layout->addWidget(m_treeView, 1, 0, 1, 3);
-	m_layout->addWidget(m_apply, 2, 0, 1, 3);
+	m_layout->addWidget(m_discard, 2, 0, 1, 1);
+	m_layout->addWidget(m_apply, 2, 1, 1, 2);
 
 	setLayout(m_layout);
+}
+
+void DeviceBrowser::updatePending() {
+	auto count = m_deviceModel.pendingCount();
+	m_apply->setText(count > 0 ? QString{_("Apply changes (%1)")}.arg(count)
+				   : QString{_("Apply changes")});
+	m_apply->setEnabled(count > 0);
+	m_discard->setEnabled(count > 0);
 }

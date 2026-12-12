@@ -33,6 +33,8 @@ public:
 	void clearTargetText();
 	// Update with a value, this will add unit
 	void updateText(QString &);
+	// Show what controls the value (eg. a curve) instead of a number; empty to show the number
+	void setControlText(std::optional<QString>);
 signals:
 	void assignableDataChanged(QVariant value);
 	void committalChanged(bool on);
@@ -41,10 +43,13 @@ private:
 
 	void updateText(AssignableItemData);
 	QString appendUnit(QString);
+	// Current value, or what controls it
+	QString currentText();
 
 	std::optional<QString> m_unit;
 	bool m_committed = false;
 	TargetData m_currentTargetData;
 
 	QString m_currentValueText;
+	std::optional<QString> m_controlText;
 };

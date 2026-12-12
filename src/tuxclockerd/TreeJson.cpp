@@ -117,7 +117,7 @@ QJsonObject TreeJson::deviceTree(TreeNode<DeviceNode> root, ProfileManager &prof
 	QJsonArray roots;
 	for (auto &child : root.children())
 		roots.append(nodeJson(child, "/", profiles));
-	return {{"version", 1}, {"nodes", roots}};
+	return {{"version", 1}, {"activeProfile", profiles.store().activeProfile()}, {"nodes", roots}};
 }
 
 QJsonObject TreeJson::readAll(ProfileManager &profiles) {

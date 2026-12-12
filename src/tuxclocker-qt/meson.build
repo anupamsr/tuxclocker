@@ -5,11 +5,9 @@ qt6_dep = dependency('qt6', modules: ['DBus', 'Charts', 'Widgets'])
 boost_dep = dependency('boost')
 
 moc_files = qt6.preprocess(moc_headers: ['MainWindow.hpp',
-		'data/AssignableConnection.hpp',
 		'data/AssignableItem.hpp',
 		'data/AssignableProxy.hpp',
 		'data/DeviceModel.hpp',
-		'data/DynamicReadableConnection.hpp',
 		'data/DynamicReadableProxy.hpp',
                 'widgets/AbstractAssignableEditor.hpp',
 		'widgets/DragChartView.hpp',
@@ -24,7 +22,8 @@ sources = ['main.cpp',
 	'data/DeviceModel.cpp',
 	'data/DeviceModelDelegate.cpp',
 	'data/DeviceProxyModel.cpp',
-        'data/DynamicReadableConnectionData.cpp',
+	'data/Migration.cpp',
+	'data/ProfilesClient.cpp',
 	'data/DynamicReadableProxy.cpp',
 	'widgets/DeviceBrowser.cpp',
 	'widgets/DeviceTreeView.cpp',
@@ -37,6 +36,7 @@ sources = ['main.cpp',
         'Utils.cpp']
 
 local_incdir = include_directories(['data',
+	'../common',
 	'widgets',
 	'../include/deps/FunctionalPlus/include',
 	'../include/deps/patterns/include/mpark'])
@@ -46,6 +46,7 @@ executable('tuxclocker-qt',
 	sources,
 	override_options : ['cpp_std=c++17'],
 	dependencies: qt6_dep,
+	link_with : libcommon,
 	include_directories: [incdir, local_incdir],
         cpp_args : [locale_path_def, version_string_def],
 	install: true)

@@ -14,7 +14,6 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QStackedWidget>
-#include <QSettings>
 #include <Utils.hpp>
 
 #define _(String) gettext(String)
@@ -27,8 +26,6 @@ Q_DECLARE_METATYPE(AssignableItemData)
 DeviceModelDelegate::DeviceModelDelegate(QObject *parent) : QStyledItemDelegate(parent) {
 	m_parametrize = new QAction{_("Parametrize..."), this};
 	m_resetAssignable = new QAction{_("Reset to default"), this};
-	// TODO: singular/multiple plural forms
-	m_removeSetting = new QAction{_("Remove settings from profile"), this};
 
 	m_functionEditor = nullptr;
 }
@@ -100,35 +97,31 @@ bool DeviceModelDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
 		// Disconnect so all the previous context menu actions don't go off
 		// Private signals also get disconnected if we don't specify any signal
 		if (m_functionEditor)
-			disconnect(m_functionEditor, &FunctionEditor::connectionDataChanged,
-			    nullptr, nullptr);
+			disconnect(m_functionEditor, &FunctionEditor::curveChanged, nullptr, nullptr);
 		if (m_functionEditor)
 			disconnect(m_functionEditor, &FunctionEditor::cancelled, nullptr, nullptr);
 		disconnect(m_parametrize, nullptr, nullptr, nullptr);
 		disconnect(m_resetAssignable, nullptr, nullptr, nullptr);
-		disconnect(m_removeSetting, nullptr, nullptr, nullptr);
 		m_menu.clear();
 
 		auto mouse = dynamic_cast<QMouseEvent *>(event);
 
-		// Check if any children have saved default assignable values
-		if (mouse->button() == Qt::RightButton &&
-		    subtreeHasAssignableDefaults(model, index)) {
-			auto defaults = subtreeAssignableDefaults(model, index);
+		// Anything under the node that isn't at its default
+		if (mouse->button() == Qt::RightButton) {
+			auto proxies = modifiedProxies(model, index);
+			if (!proxies.isEmpty()) {
+				// Fans have a better name for this
+				bool automatic = proxies.size() == 1 && proxies[0]->hasReset();
+				m_resetAssignable->setText(
+				    automatic ? _("Return to automatic") : _("Reset to default"));
 
-			connect(m_resetAssignable, &QAction::triggered,
-			    [=]() { setAssignableDefaults(model, defaults); });
+				connect(m_resetAssignable, &QAction::triggered, this, [=]() {
+					for (auto proxy : proxies)
+						proxy->resetToDefault();
+				});
 
-			m_menu.addAction(m_resetAssignable);
-		}
-
-		// =||= profile settings
-		auto settingPaths = subtreeSettingPaths(model, index);
-		if (mouse->button() == Qt::RightButton && !settingPaths.empty()) {
-			connect(m_removeSetting, &QAction::triggered,
-			    [=]() { removeSettingPaths(settingPaths); });
-
-			m_menu.addAction(m_removeSetting);
+				m_menu.addAction(m_resetAssignable);
+			}
 		}
 
 		auto data = index.data(DeviceModel::AssignableRole);
@@ -163,20 +156,13 @@ bool DeviceModelDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
 				m_functionEditor->setAssignableText(name, unit);
 
 				// Prefer an unapplied curve, then the running one
-				std::optional<DynamicReadableConnectionData> current;
+				std::optional<TuxClocker::CurveSpec> current;
 				auto pending = info.value();
 				auto proxyV = index.data(DeviceModel::AssignableProxyRole);
-				if (pending.userType() ==
-				    qMetaTypeId<DynamicReadableConnectionData>())
-					current = pending.value<DynamicReadableConnectionData>();
-				else if (proxyV.isValid()) {
-					auto running = qvariant_cast<AssignableProxy *>(proxyV)
-							   ->connectionValue();
-					if (running.userType() ==
-					    qMetaTypeId<DynamicReadableConnectionData>())
-						current =
-						    running.value<DynamicReadableConnectionData>();
-				}
+				if (pending.canConvert<TuxClocker::CurveSpec>())
+					current = pending.value<TuxClocker::CurveSpec>();
+				else if (proxyV.isValid())
+					current = qvariant_cast<AssignableProxy *>(proxyV)->curve();
 				m_functionEditor->setConnectionData(current);
 				Globals::g_mainStack->setCurrentWidget(m_functionEditor);
 			});
@@ -185,8 +171,7 @@ bool DeviceModelDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
 				Globals::g_mainStack->setCurrentWidget(Globals::g_deviceBrowser);
 			});
 
-			// TODO: not handled in AssignableProxy
-			connect(m_functionEditor, &FunctionEditor::connectionDataChanged,
+			connect(m_functionEditor, &FunctionEditor::curveChanged,
 			    [=](auto data) {
 				    QModelIndex index = persistentIndex;
 				    if (!index.isValid())
@@ -217,60 +202,9 @@ void DeviceModelDelegate::setAssignableData(
 	model->setData(index, v, DeviceModel::AssignableRole);
 }
 
-void DeviceModelDelegate::setAssignableDefaults(
-    QAbstractItemModel *model, QVector<AssignableDefaultData> defaults) {
-	for (auto &def : defaults) {
-		auto data = def.index.data(DeviceModel::AssignableRole).value<AssignableItemData>();
-
-		setAssignableVariantData(model, def.index, def.defaultValue);
-	}
-}
-
-void DeviceModelDelegate::setAssignableVariantData(
-    QAbstractItemModel *model, const QModelIndex &index, QVariant data) {
-	auto assData = index.data(DeviceModel::AssignableRole).value<AssignableItemData>();
-	assData.setValue(data);
-
-	QVariant v;
-	v.setValue(assData);
-
-	model->setData(index, v, DeviceModel::AssignableRole);
-}
-
-bool DeviceModelDelegate::subtreeHasAssignableDefaults(
+QVector<AssignableProxy *> DeviceModelDelegate::modifiedProxies(
     QAbstractItemModel *model, const QModelIndex &index) {
-	QSettings settings{"tuxclocker"};
-	settings.beginGroup("assignableDefaults");
-	bool hasDefaults = false;
-
-	auto cb = [&settings, &hasDefaults](QAbstractItemModel *model, const QModelIndex &index,
-		      int row) -> std::optional<const QModelIndex> {
-		auto ifaceIndex = model->index(row, DeviceModel::InterfaceColumn, index);
-		auto assProxyV = ifaceIndex.data(DeviceModel::AssignableProxyRole);
-
-		auto name = model->index(row, DeviceModel::NameColumn, index).data();
-		if (assProxyV.isValid()) {
-			auto nodePath = qvariant_cast<AssignableProxy *>(assProxyV)->dbusPath();
-			if (settings.contains(Utils::toSettingsPath(nodePath))) {
-				// This stops traversing model
-				hasDefaults = true;
-				return std::nullopt;
-			}
-		}
-		return model->index(row, DeviceModel::NameColumn, index);
-	};
-	auto nameIndex = model->index(index.row(), DeviceModel::NameColumn, index.parent());
-	Utils::traverseModel(cb, model, nameIndex);
-
-	return hasDefaults;
-}
-
-QVector<AssignableDefaultData> DeviceModelDelegate::subtreeAssignableDefaults(
-    QAbstractItemModel *model, const QModelIndex &index) {
-	QVector<AssignableDefaultData> retval;
-	QSettings settings{"tuxclocker"};
-	settings.beginGroup("assignableDefaults");
-	auto paths = settings.childKeys();
+	QVector<AssignableProxy *> retval;
 
 	auto cb = [&](auto model, auto index, int row) {
 		auto ifaceIndex = model->index(row, DeviceModel::InterfaceColumn, index);
@@ -278,18 +212,8 @@ QVector<AssignableDefaultData> DeviceModelDelegate::subtreeAssignableDefaults(
 
 		if (assProxyV.isValid()) {
 			auto proxy = qvariant_cast<AssignableProxy *>(assProxyV);
-			// Check if there is a default for this node
-			// TODO: might need to make this faster by providing
-			// a hash table in DeviceModel for example
-			for (auto &path : paths) {
-				if (proxy->dbusPath() == Utils::fromSettingsPath(path)) {
-					retval.append(AssignableDefaultData{
-					    .index = ifaceIndex,
-					    .defaultValue =
-						Utils::fromSettingsValue(settings.value(path)),
-					});
-				}
-			}
+			if (proxy->modified())
+				retval.append(proxy);
 		}
 		return model->index(row, DeviceModel::NameColumn, index);
 	};
@@ -297,55 +221,6 @@ QVector<AssignableDefaultData> DeviceModelDelegate::subtreeAssignableDefaults(
 	Utils::traverseModel(cb, model, nameIndex);
 
 	return retval;
-}
-
-QVector<QString> DeviceModelDelegate::subtreeSettingPaths(
-    QAbstractItemModel *model, const QModelIndex &index) {
-	if (!Globals::g_settingsData.currentProfile.has_value())
-		return {};
-
-	QVector<QString> retval;
-	QSettings settings{"tuxclocker"};
-	settings.beginGroup("profiles");
-	settings.beginGroup(*Globals::g_settingsData.currentProfile);
-
-	// All paths profile has a setting for
-	auto paths = settings.childKeys();
-
-	auto cb = [&](auto model, auto index, int row) {
-		auto ifaceIndex = model->index(row, DeviceModel::InterfaceColumn, index);
-		auto assProxyV = ifaceIndex.data(DeviceModel::AssignableProxyRole);
-
-		if (assProxyV.isValid()) {
-			auto proxy = qvariant_cast<AssignableProxy *>(assProxyV);
-			// Check if there is a setting for this node
-			// TODO: might need to make this faster by providing
-			// a hash table in DeviceModel for example
-			for (auto &path : paths) {
-				auto nodePath = Utils::fromSettingsPath(path);
-				if (proxy->dbusPath() == Utils::fromSettingsPath(path)) {
-					retval.push_back(path);
-				}
-			}
-		}
-		return model->index(row, DeviceModel::NameColumn, index);
-	};
-	auto nameIndex = model->index(index.row(), DeviceModel::NameColumn, index.parent());
-	Utils::traverseModel(cb, model, nameIndex);
-
-	return retval;
-}
-
-void DeviceModelDelegate::removeSettingPaths(QVector<QString> settingPaths) {
-	if (!Globals::g_settingsData.currentProfile.has_value())
-		return;
-
-	QSettings settings{"tuxclocker"};
-	settings.beginGroup("profiles");
-	settings.beginGroup(*Globals::g_settingsData.currentProfile);
-
-	for (auto &path : settingPaths)
-		settings.remove(path);
 }
 
 QColor alphaBlend(QColor top, QColor background) {
