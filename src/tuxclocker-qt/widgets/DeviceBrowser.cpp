@@ -32,7 +32,7 @@ DeviceBrowser::DeviceBrowser(DeviceModel &model, QWidget *parent)
 	m_apply->setEnabled(true);
 
 	m_flagEditor = new FlagEditor(
-	    QVector({std::tuple(QString(_("Assignables")), DeviceModel::assignableIcon(),
+	    QList({std::tuple(QString(_("Assignables")), DeviceModel::assignableIcon(),
 			 DeviceModel::Assignable),
 		std::tuple(QString(_("Dynamic Values")), DeviceModel::dynamicReadableIcon(),
 		    DeviceModel::DynamicReadable),
