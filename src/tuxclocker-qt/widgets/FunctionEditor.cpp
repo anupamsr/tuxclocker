@@ -1,5 +1,6 @@
 #include "FunctionEditor.hpp"
 
+#include <algorithm>
 #include <DeviceProxyModel.hpp>
 #include <Globals.hpp>
 
@@ -74,35 +75,79 @@ FunctionEditor::FunctionEditor(DeviceModel &model, QWidget *parent)
 		this->close();
 	});
 
-	m_dependableReadableComboBox->indexChanged.connect([this](QModelIndex &index) {
-		m_latestNodeIndex = index;
-		auto nodeName = index.data(Qt::DisplayRole).toString();
-		m_dragView->xAxis().setTitleText(nodeName);
-
-		// DynamicReadableProxy from adjacent column
-		auto dynProxyV =
-		    index.model()
-			->index(index.row(), DeviceModel::InterfaceColumn, index.parent())
-			.data(DeviceModel::DynamicReadableProxyRole);
-		if (dynProxyV.isValid()) {
-			auto unit = dynProxyV.value<DynamicReadableProxy *>()->unit();
-			if (unit.has_value()) {
-				auto text = QString{"%1 (%2)"}.arg(nodeName, *unit);
-				m_dragView->xAxis().setTitleText(text);
-			} else
-				m_dragView->xAxis().setTitleText(nodeName);
-		} else
-			m_dragView->xAxis().setTitleText(nodeName);
-
-		if (m_dragView->vector().length() > 1)
-			emit canApplyChanged(true);
-		else {
-			emit canApplyChanged(false);
-			m_applyButton->setToolTip(disabledReason());
-		}
-	});
+	m_dependableReadableComboBox->indexChanged.connect(
+	    [this](QModelIndex &index) { selectReadable(index); });
 
 	setLayout(m_layout);
 
 	Globals::g_functionEditor = this;
+}
+
+void FunctionEditor::setConnectionData(std::optional<DynamicReadableConnectionData> data) {
+	// Editor is shared between assignables: drop the previous readable first,
+	// so Apply can't connect to something the user didn't choose
+	clearReadable();
+
+	if (!data.has_value() || data->points.length() < 2) {
+		m_dragView->setVector({});
+		return;
+	}
+
+	// Make sure all points are visible
+	qreal maxX = m_dragView->xAxis().max();
+	for (auto &point : data->points)
+		maxX = std::max(maxX, point.x());
+	if (maxX > m_dragView->xAxis().max())
+		m_dragView->xAxis().setMax(maxX);
+
+	m_dragView->setVector(data->points);
+
+	auto matches = m_proxyModel.match(m_proxyModel.index(0, DeviceModel::NameColumn),
+	    DeviceModel::NodePathRole, data->dynamicReadablePath, 1,
+	    Qt::MatchExactly | Qt::MatchRecursive);
+	// Readable doesn't exist anymore, user needs to select another one
+	if (matches.isEmpty())
+		return;
+
+	auto index = matches.first();
+	// QComboBox can only select items under its root index
+	m_dependableReadableComboBox->setRootModelIndex(index.parent());
+	m_dependableReadableComboBox->setCurrentIndex(index.row());
+	m_dependableReadableComboBox->setRootModelIndex(QModelIndex{});
+	selectReadable(index);
+}
+
+void FunctionEditor::clearReadable() {
+	m_latestNodeIndex = std::nullopt;
+	m_dependableReadableComboBox->setCurrentIndex(-1);
+	m_dragView->xAxis().setTitleText("");
+	emit canApplyChanged(false);
+	m_applyButton->setToolTip(disabledReason());
+}
+
+void FunctionEditor::selectReadable(const QModelIndex &index) {
+	m_latestNodeIndex = index;
+	auto nodeName = index.data(Qt::DisplayRole).toString();
+	m_dragView->xAxis().setTitleText(nodeName);
+
+	// DynamicReadableProxy from adjacent column
+	auto dynProxyV = index.model()
+			     ->index(index.row(), DeviceModel::InterfaceColumn, index.parent())
+			     .data(DeviceModel::DynamicReadableProxyRole);
+	if (dynProxyV.isValid()) {
+		auto unit = dynProxyV.value<DynamicReadableProxy *>()->unit();
+		if (unit.has_value()) {
+			auto text = QString{"%1 (%2)"}.arg(nodeName, *unit);
+			m_dragView->xAxis().setTitleText(text);
+		} else
+			m_dragView->xAxis().setTitleText(nodeName);
+	} else
+		m_dragView->xAxis().setTitleText(nodeName);
+
+	if (m_dragView->vector().length() > 1)
+		emit canApplyChanged(true);
+	else {
+		emit canApplyChanged(false);
+		m_applyButton->setToolTip(disabledReason());
+	}
 }

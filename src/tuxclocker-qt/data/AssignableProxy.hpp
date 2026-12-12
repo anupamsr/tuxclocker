@@ -23,6 +23,8 @@ public:
 	// TODO: rename to setTargetValue for congruency
 	void setValue(QVariant v) { m_value = v; }
 	QVariant targetValue() { return m_value; }
+	// Data of the currently running parametrization, invalid if none
+	QVariant connectionValue() const { return m_connectionValue; }
 	std::optional<TC::Device::AssignmentArgument> currentValue();
 	QString dbusPath();
 signals:

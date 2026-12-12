@@ -1,5 +1,6 @@
 #include "DragChartView.hpp"
 
+#include <algorithm>
 #include <QDebug>
 #include <QToolTip>
 #include <QApplication>
@@ -17,6 +18,8 @@ DragChartView::DragChartView(QWidget *parent) : QChartView(parent) {
 	m_toolTipLabel->setWindowFlag(Qt::ToolTip);
 
 	m_dragCanStart = false;
+	m_dragActive = false;
+	m_showToolTip = false;
 
 	m_mouseInLimitArea = false;
 
@@ -95,6 +98,9 @@ DragChartView::DragChartView(QWidget *parent) : QChartView(parent) {
 
 	connect(&m_series, &QScatterSeries::pointRemoved,
 	    [=](auto) { emit pointsChanged(m_series.pointsVector()); });
+
+	connect(&m_series, &QScatterSeries::pointsReplaced,
+	    [=]() { emit pointsChanged(m_series.pointsVector()); });
 
 	chart()->addSeries(&m_series);
 
@@ -315,28 +321,10 @@ void DragChartView::replaceMovedPoint(const QPointF old, const QPointF new_) {
 }
 
 QVector<QPointF> DragChartView::sortPointFByAscendingX(const QVector<QPointF> points) {
-	QVector<qreal> ascendingX;
-	QVector<qreal> originalY;
-
-	for (QPointF point : points) {
-		ascendingX.append(point.x());
-		originalY.append(point.y());
-	}
-
-	std::sort(ascendingX.begin(), ascendingX.end());
-
-	QVector<QPointF> sorted;
-
-	// Find the original y values for x values
-	for (qreal x : ascendingX) {
-		for (QPointF point : points) {
-			if (qFuzzyCompare(x, point.x())) {
-				sorted.append(QPointF(x, point.y()));
-				break;
-			}
-		}
-	}
-
+	// Keep points with equal x instead of dropping duplicates
+	auto sorted = points;
+	std::stable_sort(sorted.begin(), sorted.end(),
+	    [](const QPointF &a, const QPointF &b) { return a.x() < b.x(); });
 	return sorted;
 }
 

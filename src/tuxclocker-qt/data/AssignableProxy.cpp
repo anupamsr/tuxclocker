@@ -69,11 +69,12 @@ void AssignableProxy::apply() {
 
 	// Stop existing parametrization
 	if (m_connection) {
-		emit connectionStopped(m_value);
+		emit connectionStopped(m_connectionValue);
 		disconnect(m_connection, nullptr, nullptr, nullptr);
 		m_connection->stop();
 		delete m_connection;
 		m_connection = nullptr;
+		m_connectionValue = QVariant();
 	}
 
 	// Parametrization

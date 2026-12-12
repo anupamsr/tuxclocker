@@ -56,6 +56,8 @@ public:
 		m_applyButton->setToolTip(disabledReason());
 		m_rangeInfo = rangeInfo;
 	}
+	// Show an existing curve and select the readable it's connected to
+	void setConnectionData(std::optional<DynamicReadableConnectionData>);
 	void setAssignableText(QString name, std::optional<QString> unit) {
 		m_dependableLabel->setText(QString{_("Connecting %1 with:")}.arg(name));
 		m_dragView->yAxis().setTitleText(name);
@@ -88,6 +90,9 @@ private:
 	QPushButton *m_applyButton, *m_cancelButton;
 	// Used to determine if DeviceTreeView selection should be cleared
 	bool m_active;
+
+	void selectReadable(const QModelIndex &proxyIndex);
+	void clearReadable();
 
 	QString disabledReason() {
 		QString reason;

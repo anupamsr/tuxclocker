@@ -142,15 +142,34 @@ bool DeviceModelDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
 
 				Globals::g_mainStack->addWidget(m_functionEditor);
 			}
-			m_functionEditor->setRangeInfo(
-			    std::get<RangeInfo>(assInfo.assignableInfo()));
-			auto name = index.data(DeviceModel::NodeNameRole).toString();
-			auto unit = assInfo.unit();
-			m_functionEditor->setAssignableText(name, unit);
-
 			m_menu.addAction(m_parametrize);
 
 			connect(m_parametrize, &QAction::triggered, [=](auto) {
+				// Editor is shared by all assignables: only set it up
+				// once this one is chosen
+				auto info = assInfo; // Getters aren't const
+				m_functionEditor->setRangeInfo(
+				    std::get<RangeInfo>(info.assignableInfo()));
+				auto name = index.data(DeviceModel::NodeNameRole).toString();
+				auto unit = info.unit();
+				m_functionEditor->setAssignableText(name, unit);
+
+				// Prefer an unapplied curve, then the running one
+				std::optional<DynamicReadableConnectionData> current;
+				auto pending = info.value();
+				auto proxyV = index.data(DeviceModel::AssignableProxyRole);
+				if (pending.userType() ==
+				    qMetaTypeId<DynamicReadableConnectionData>())
+					current = pending.value<DynamicReadableConnectionData>();
+				else if (proxyV.isValid()) {
+					auto running = qvariant_cast<AssignableProxy *>(proxyV)
+							   ->connectionValue();
+					if (running.userType() ==
+					    qMetaTypeId<DynamicReadableConnectionData>())
+						current =
+						    running.value<DynamicReadableConnectionData>();
+				}
+				m_functionEditor->setConnectionData(current);
 				Globals::g_mainStack->setCurrentWidget(m_functionEditor);
 			});
 
