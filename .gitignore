@@ -9,3 +9,5 @@ debian/files
 debian/*.debhelper
 debian/*.debhelper.log
 debian/*.substvars
+.cache/
+debian/tuxclocker.tuxclockerd.service
