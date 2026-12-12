@@ -20,6 +20,7 @@
 #include "CurveController.hpp"
 #include "ProfileManager.hpp"
 #include "ProfileStore.hpp"
+#include "TreeJson.hpp"
 
 using namespace TuxClocker;
 using namespace TuxClocker::Device;
@@ -139,7 +140,9 @@ int main(int argc, char **argv) {
 			}
 		}
 	}
-	auto ma = new MainAdaptor(&root, dbusRootNode);
+	auto ma = new MainAdaptor(
+	    &root, [&] { return TreeJson::deviceTree(lvl1nodes, profiles); },
+	    [&] { return TreeJson::readAll(profiles); });
 	Q_UNUSED(ma);
 	new ProfilesAdaptor(&root, profiles);
 	connection.registerObject("/", &root);

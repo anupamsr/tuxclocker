@@ -32,6 +32,7 @@ public:
 	// Reset everything that's driven by a curve. Used on shutdown
 	void stopAll();
 
+	QHash<QString, TuxClocker::Device::DynamicReadable> readables() const { return m_readables; }
 	std::optional<TuxClocker::CurveSpec> curve(const QString &assignablePath) const;
 	QString state(const QString &assignablePath) const;
 signals:

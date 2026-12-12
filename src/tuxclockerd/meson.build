@@ -13,7 +13,7 @@ state_dir_def = '-DTUXCLOCKER_STATE_DIR="/var/lib/tuxclocker"'
 moc_files = qt6.preprocess(moc_headers : ['Adaptors.hpp', 'CurveController.hpp', 'ProfileManager.hpp', 'Authorizer.hpp'],
 	dependencies : qt6_dep)
 
-sources = ['main.cpp', 'CurveController.cpp', 'ProfileStore.cpp', 'ProfileManager.cpp', 'Authorizer.cpp']
+sources = ['main.cpp', 'CurveController.cpp', 'ProfileStore.cpp', 'ProfileManager.cpp', 'Authorizer.cpp', 'TreeJson.cpp']
 	
 executable('tuxclockerd',
 	sources,

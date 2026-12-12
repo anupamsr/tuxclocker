@@ -16,6 +16,8 @@
 #include <QDBusVariant>
 #include <QDBusMetaType>
 #include <QDebug>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 using namespace TuxClocker::Device;
 using namespace TuxClocker;
@@ -278,33 +280,22 @@ private:
 	DeviceNode m_devNode;
 };
 
-// Holds the main tree and returns it as a list (because parsing XML sucks)
+// Batched access to the device tree and readings
 class MainAdaptor : public QDBusAbstractAdaptor {
 public:
-	explicit MainAdaptor(QObject *obj, TreeNode<TCDBus::DeviceNode> node)
-	    : QDBusAbstractAdaptor(obj) {
-		qDBusRegisterMetaType<TCDBus::DeviceNode>();
-		qDBusRegisterMetaType<TCDBus::FlatTreeNode<TCDBus::DeviceNode>>();
-		qDBusRegisterMetaType<QVector<TCDBus::FlatTreeNode<TCDBus::DeviceNode>>>();
-
-		for (const auto &f_node : node.toFlatTree().nodes) {
-			// Copy child indices
-			QVector<int> childIndices;
-			for (const auto &i : f_node.childIndices)
-				childIndices.append(i);
-
-			TCDBus::FlatTreeNode<TCDBus::DeviceNode> fn{f_node.value, childIndices};
-			m_flatTree.append(fn);
-		}
-	}
+	using JsonSource = std::function<QJsonObject()>;
+	explicit MainAdaptor(QObject *obj, JsonSource tree, JsonSource readings)
+	    : QDBusAbstractAdaptor(obj), m_tree(tree), m_readings(readings) {}
 public Q_SLOTS:
-	QVector<TCDBus::FlatTreeNode<TCDBus::DeviceNode>> flatDeviceTree() { return m_flatTree; }
+	// See TreeJson.hpp
+	QString deviceTree() { return QString::fromUtf8(QJsonDocument{m_tree()}.toJson(QJsonDocument::Compact)); }
+	// Current value of every DynamicReadable, keyed by path
+	QString readAll() { return QString::fromUtf8(QJsonDocument{m_readings()}.toJson(QJsonDocument::Compact)); }
 private:
 	Q_OBJECT
 	Q_CLASSINFO("D-Bus Interface", "org.tuxclocker")
 
-	TreeNode<TCDBus::DeviceNode> m_rootNode;
-	QVector<TCDBus::FlatTreeNode<TCDBus::DeviceNode>> m_flatTree;
+	JsonSource m_tree, m_readings;
 };
 
 class StaticReadableAdaptor : public QDBusAbstractAdaptor {
