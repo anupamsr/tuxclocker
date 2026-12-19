@@ -1,5 +1,5 @@
 project('tuxclocker', 'c', 'cpp',
-	version : '2.0.0',
+	version : '2.1.0',
 	default_options : ['cpp_std=c++17'])
 
 cc = meson.get_compiler('c')

@@ -5,6 +5,7 @@
 #include <QDBusInterface>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
 
@@ -98,13 +99,22 @@ void DynamicReadableProxy::resume() {
 }
 
 void DynamicReadableProxy::setReading(ReadResult res) {
+	std::optional<double> fresh;
 	if (auto v = std::get_if<ReadableValue>(&res)) {
 		if (auto i = std::get_if<int>(v))
-			m_last = *i;
+			fresh = *i;
 		else if (auto d = std::get_if<double>(v))
-			m_last = *d;
+			fresh = *d;
+		if (fresh)
+			m_last = fresh;
 	} else
 		m_last = std::nullopt;
+
+	if (fresh) {
+		m_history.push_back({QDateTime::currentMSecsSinceEpoch(), *fresh});
+		if (m_history.size() > maxHistory)
+			m_history.pop_front();
+	}
 
 	// Hidden rows don't need updates, but the value is kept for curve markers
 	if (m_active)
