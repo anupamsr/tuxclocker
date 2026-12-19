@@ -15,9 +15,8 @@ fplus_inc = include_directories('include/deps/FunctionalPlus/include')
 # OpenSSL is used for hash functions
 openssl_dep = dependency('openssl')
 
-boost_dep = dependency('boost',
-	modules : ['system',
-		'filesystem'])
+# For loading plugins
+dl_dep = cc.find_library('dl', required : false)
 
 # Compile time definition for module path
 plugin_path_def_template = '-DTC_PLUGIN_PATH="@0@/@1@/tuxclocker/plugins"'
@@ -33,7 +32,7 @@ libtuxclocker = shared_library('tuxclocker',
 	 'lib/Plugin.cpp'],
 	override_options : ['cpp_std=c++17'],
 	include_directories : incdir,
-	dependencies : [boost_dep, openssl_dep],
+	dependencies : [dl_dep, openssl_dep],
 	cpp_args : plugin_path_def,
 	install : true)
 

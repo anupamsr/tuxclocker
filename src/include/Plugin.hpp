@@ -1,23 +1,22 @@
 #pragma once
 
-#include <boost/config.hpp>
-#include <boost/dll/import.hpp>
+#include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "Device.hpp"
 #include "Tree.hpp"
 
 #define TUXCLOCKER_PLUGIN_EXPORT(PluginType)                                                       \
-	extern "C" BOOST_SYMBOL_EXPORT PluginType __plugin;                                        \
+	extern "C" __attribute__((visibility("default"))) PluginType __plugin;                     \
 	PluginType __plugin;
 
 #define TUXCLOCKER_PLUGIN_SYMBOL_NAME "__plugin"
 
 namespace TuxClocker {
 namespace Plugin {
-
-namespace dll = boost::dll;
 
 enum class InitializationError {
 	UnknownError
@@ -41,7 +40,7 @@ public:
 	virtual ~DevicePlugin() {}
 
 	// Helper for loading all DevicePlugin's
-	static std::optional<std::vector<boost::shared_ptr<DevicePlugin>>> loadPlugins();
+	static std::optional<std::vector<std::shared_ptr<DevicePlugin>>> loadPlugins();
 };
 
 }; // namespace Plugin

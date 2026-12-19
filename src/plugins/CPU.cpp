@@ -8,6 +8,7 @@
 #include <regex>
 #include <sys/time.h>
 #include <TreeConstructor.hpp>
+#include <unistd.h>
 #include <Utils.hpp>
 
 #define _(String) gettext(String)

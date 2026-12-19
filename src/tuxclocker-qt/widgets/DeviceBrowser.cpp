@@ -54,7 +54,7 @@ DeviceBrowser::DeviceBrowser(DeviceModel &model, QWidget *parent)
 
 	m_flagEditor->setFlags(DeviceModel::AllInterfaces);
 
-	m_flagEditor->flagsChanged.connect([=](auto flags) { m_proxyModel->setFlags(flags); });
+	m_flagEditor->onFlagsChanged = [=](auto flags) { m_proxyModel->setFlags(flags); };
 
 	m_settings = nullptr;
 

@@ -12,7 +12,7 @@ python_with_hwdata = python.find_installation('python3',
 if libdrm_dep.found() and libdrm_amdgpu.found()
 	sources = ['AMD.cpp', 'AMDUtils.cpp', 'Utils.cpp']
 	cpp_args = []
-	deps = [ libdrm_amdgpu, libdrm_dep, boost_dep ]
+	deps = [ libdrm_amdgpu, libdrm_dep ]
 	if (python_with_hwdata.found())
 		hwdata_version_cmd = run_command('python3', '-c',
 			'from importlib.metadata import version; print(version(\'hwdata\'))', check: true)
@@ -57,7 +57,7 @@ if all_nvidia_linux_libs
 	shared_library('nvidia', 'Nvidia.cpp', 'Utils.cpp',
 		override_options : ['cpp_std=c++17'],
 		include_directories : [incdir, patterns_inc, fplus_inc],
-		dependencies : [nvidia_linux_libs, boost_dep],
+		dependencies : nvidia_linux_libs,
 		install_dir : get_option('libdir') / 'tuxclocker' / 'plugins',
 		install : true,
 		link_with : libtuxclocker)

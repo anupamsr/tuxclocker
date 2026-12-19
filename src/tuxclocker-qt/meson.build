@@ -1,9 +1,6 @@
 qt6 = import('qt6')
 qt6_dep = dependency('qt6', modules: ['DBus', 'Charts', 'Widgets'])
 
-# signals2
-boost_dep = dependency('boost')
-
 moc_files = qt6.preprocess(moc_headers: ['MainWindow.hpp',
 		'data/AssignableItem.hpp',
 		'data/AssignableProxy.hpp',
@@ -12,6 +9,7 @@ moc_files = qt6.preprocess(moc_headers: ['MainWindow.hpp',
                 'widgets/AbstractAssignableEditor.hpp',
 		'widgets/DragChartView.hpp',
 		'widgets/HistoryChartView.hpp',
+		'widgets/NodeSelector.hpp',
                 'widgets/FunctionEditor.hpp',
                 'widgets/Settings.hpp'],
 	qresources : ['resources/resources.qrc'],

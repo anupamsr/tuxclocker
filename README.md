@@ -125,7 +125,7 @@ opi tuxclocker
 
 ## Dependencies
 
-Required: `qt (charts, base, dbus), boost-system, boost-filesystem, meson`
+Required: `qt (charts, base, dbus), meson`
 
 Optional:
 
@@ -142,8 +142,6 @@ Note that these packages are likely called something different on each distribut
 `nix-shell release.nix`
 
 #### For Ubuntu
-NOTE: Some Ubuntu releases provide `libboost` which is too old (1.76 or newer is required)
-
 `python-hwdata` is not packaged for Ubuntu but can be acquired on [OBS](https://build.opensuse.org/package/show/home:alvistack/xsuchy-python-hwdata-2.4.1).
 
 ```
@@ -158,10 +156,8 @@ sudo apt install --yes --quiet --quiet \
     nvidia-settings \
     libxnvctrl-dev \
     libssl-dev \
-    libboost-filesystem-dev \
     qttools5-dev-tools \
-    libqt5charts5-dev \
-    libboost-dev
+    libqt5charts5-dev
 ```
 
 #### For openSUSE Tumbleweed
@@ -172,8 +168,6 @@ sudo zypper in -y \
     git \
     gettext-runtime \
     gcc-c++ \
-    libboost_system-devel \
-    libboost_filesystem-devel \
     libdrm-devel \
     libXNVCtrl-devel \
     libX11-devel \

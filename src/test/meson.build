@@ -8,7 +8,7 @@ if get_option('test') and libdrm_dep.found() and libdrm_amdgpu.found()
 		# Find sample AMD files
 		cpp_args : '-DPROJECT_ROOT="@0@"'.format(meson.project_source_root()),
 		include_directories : [ incdir_tests, fplus_inc ],
-		dependencies : [ libdrm_amdgpu, libdrm_dep, boost_dep ])
+		dependencies : [ libdrm_amdgpu, libdrm_dep ])
 
 	test('AMD parsing', amdtests,
 		protocol : 'exitcode')

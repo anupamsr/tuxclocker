@@ -144,8 +144,8 @@ FunctionEditor::FunctionEditor(DeviceModel &model, QWidget *parent)
 		this->close();
 	});
 
-	m_dependableReadableComboBox->indexChanged.connect(
-	    [this](QModelIndex &index) { selectReadable(index); });
+	connect(m_dependableReadableComboBox, &NodeSelector::indexChanged, this,
+	    &FunctionEditor::selectReadable);
 
 	setLayout(m_layout);
 

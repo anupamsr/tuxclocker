@@ -1,6 +1,5 @@
 #pragma once
 
-#include <boost/signals2.hpp>
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>
@@ -13,6 +12,7 @@
 
 // TODO: If a disabled item is clicked, the item that is highlighted get selected instead
 class NodeSelector : public QComboBox {
+	Q_OBJECT
 public:
 	NodeSelector(QWidget *parent = nullptr) : QComboBox(parent), m_skipNextHide(false) {
 		view()->viewport()->installEventFilter(this);
@@ -27,7 +27,7 @@ public:
 				m_skipNextHide = true;
 			else if (model()->flags(index) & Qt::ItemIsSelectable) {
 				qDebug() << index.data(DeviceModel::DynamicReadableProxyRole);
-				indexChanged(index);
+				emit indexChanged(index);
 				m_skipNextHide = false;
 			}
 		}
@@ -60,7 +60,8 @@ public:
 		view()->setMinimumWidth(view()->sizeHintForColumn(0) + vBarWidth);
 		QComboBox::showPopup();
 	}
-	boost::signals2::signal<void(QModelIndex &)> indexChanged;
+signals:
+	void indexChanged(const QModelIndex &index);
 private:
 	bool m_skipNextHide;
 };

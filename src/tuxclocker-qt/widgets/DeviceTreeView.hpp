@@ -2,7 +2,6 @@
 
 #include <AssignableItemData.hpp>
 #include <AssignableProxy.hpp>
-#include <boost/signals2.hpp>
 #include <Device.hpp>
 #include <DeviceModel.hpp>
 #include <DeviceModelDelegate.hpp>
@@ -17,10 +16,6 @@ public:
 	void setModel(QAbstractItemModel *) override;
 	// Accessor method for connecting everything in the browser
 	// const DeviceModel &deviceModel() {return m_deviceModel;}
-	// TODO: make this more generalized
-	// Defers the complexity to DeviceBrowser
-	// TODO: this can be handled in the delegate with QAbstractItemDelegate::editorEvent
-	boost::signals2::signal<void(QModelIndex &)> functionEditorRequested;
 protected:
 	bool edit(const QModelIndex &index, QAbstractItemView::EditTrigger trigger,
 	    QEvent *event) override {

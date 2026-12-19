@@ -11,7 +11,6 @@
 #include "DynamicReadableProxy.hpp"
 #include <CurveSpec.hpp>
 #include <AssignableProxy.hpp>
-#include <boost/signals2.hpp>
 #include <DeviceProxyModel.hpp>
 #include <DragChartView.hpp>
 #include <libintl.h>

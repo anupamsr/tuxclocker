@@ -2,9 +2,8 @@
 
 // Combobox editor for QFlags types
 
-// Qt can't use its own signals in templated classes
-#include <boost/signals2.hpp>
 #include <fplus/fplus.hpp>
+#include <functional>
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QDebug>
@@ -53,16 +52,12 @@ public:
 				m_flags &= ~flag;
 			else
 				m_flags |= flag;
-			flagsChanged(m_flags);
+			notifyFlagsChanged();
 		});
-
-		// Cause a repaint on changed flags
-		// Boost won't let me discard the argument :(
-		flagsChanged.connect([this](auto) { update(); });
 	}
 	void setFlags(QFlags<T> flags) {
 		m_flags = flags;
-		flagsChanged(flags);
+		notifyFlagsChanged();
 		auto handledFlags = m_flagHash.keys();
 		auto uFlags = static_cast<uint>(flags);
 
@@ -84,7 +79,8 @@ public:
 		else
 			QComboBox::hidePopup();
 	}
-	boost::signals2::signal<void(QFlags<T>)> flagsChanged;
+	// Qt can't use its own signals in templated classes
+	std::function<void(QFlags<T>)> onFlagsChanged;
 protected:
 	void paintEvent(QPaintEvent *) {
 		// Override paintEvent to draw custom text in the box
@@ -123,6 +119,13 @@ protected:
 		}
 	}
 private:
+	void notifyFlagsChanged() {
+		// Repaint, since the icons of the selected flags are drawn in the box
+		update();
+		if (onFlagsChanged)
+			onFlagsChanged(m_flags);
+	}
+
 	bool m_skipNextHide;
 	const int FlagRole = Qt::UserRole + 1;
 	QFlags<T> m_flags;
